@@ -93,28 +93,28 @@ export function createTagMethods(
     renameTag(oldName: string, newName: string): Promise<void> {
       if (oldName === newName) return Promise.resolve();
 
-      const existingRows = db.query("SELECT id FROM tags WHERE name = ?", [
-        newName,
-      ]);
-
-      if (existingRows.length > 0) {
-        const oldRows = db.query("SELECT id FROM tags WHERE name = ?", [
-          oldName,
+      db.transaction(() => {
+        const existingRows = db.query("SELECT id FROM tags WHERE name = ?", [
+          newName,
         ]);
 
-        const oldRow = oldRows[0];
+        if (existingRows.length > 0) {
+          const oldRows = db.query("SELECT id FROM tags WHERE name = ?", [
+            oldName,
+          ]);
 
-        if (oldRow === undefined) throw new Error(`Tag not found: ${oldName}`);
+          const oldRow = oldRows[0];
 
-        const oldTagId = rowNumber(oldRow, "id");
-        const existingRow = existingRows[0];
+          if (oldRow === undefined) throw new Error(`Tag not found: ${oldName}`);
 
-        if (existingRow === undefined)
-          throw new Error("Unreachable: checked length > 0");
+          const oldTagId = rowNumber(oldRow, "id");
+          const existingRow = existingRows[0];
 
-        const newTagId = rowNumber(existingRow, "id");
+          if (existingRow === undefined)
+            throw new Error("Unreachable: checked length > 0");
 
-        db.transaction(() => {
+          const newTagId = rowNumber(existingRow, "id");
+
           db.run("UPDATE OR IGNORE note_tags SET tag_id = ? WHERE tag_id = ?", [
             newTagId,
             oldTagId,
@@ -122,10 +122,15 @@ export function createTagMethods(
 
           db.run("DELETE FROM note_tags WHERE tag_id = ?", [oldTagId]);
           db.run("DELETE FROM tags WHERE id = ?", [oldTagId]);
-        });
-      } else {
-        db.run("UPDATE tags SET name = ? WHERE name = ?", [newName, oldName]);
-      }
+        } else {
+          db.run("UPDATE tags SET name = ? WHERE name = ?", [newName, oldName]);
+        }
+        db.run(
+          "UPDATE OR IGNORE auto_tag_rule_tags SET tag_name = ? WHERE tag_name = ?",
+          [newName, oldName],
+        );
+        db.run("DELETE FROM auto_tag_rule_tags WHERE tag_name = ?", [oldName]);
+      });
       return Promise.resolve();
     },
 

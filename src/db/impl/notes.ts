@@ -26,11 +26,15 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
 > {
   const { db, generateId, now, rowToNote, syncNoteLinks, withTags, withTagsBatch } = ctx;
 
-  function getNote(id: NoteId): Promise<NoteWithTags | null> {
+  function readNote(id: NoteId): NoteWithTags | null {
     const rows = db.query("SELECT * FROM notes WHERE id = ?", [id]);
     const row = rows[0];
-    if (row === undefined) return Promise.resolve(null);
-    return Promise.resolve(withTags(rowToNote(row)));
+    if (row === undefined) return null;
+    return withTags(rowToNote(row));
+  }
+
+  function getNote(id: NoteId): Promise<NoteWithTags | null> {
+    return Promise.resolve(readNote(id));
   }
 
   return {
@@ -102,7 +106,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
     },
 
     async updateNote(input: UpdateNoteInput): Promise<NoteWithTags> {
-      const existing = await getNote(input.id);
+      const existing = readNote(input.id);
       if (existing === null) throw new Error(`Note not found: ${String(input.id)}`);
 
       const title = input.title ?? existing.title;
@@ -119,13 +123,13 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
         syncNoteLinks(input.id, body);
       });
 
-      return withTags({
+      return Promise.resolve(withTags({
         ...existing,
         title,
         body,
         has_links: hasLinks === 1,
         updated_at: timestamp,
-      });
+      }));
     },
 
     deleteNote(id: NoteId): Promise<void> {
@@ -165,23 +169,23 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
     },
 
     async togglePinNote(id: NoteId): Promise<NoteWithTags> {
-      const existing = await getNote(id);
+      const existing = readNote(id);
       if (existing === null) throw new Error(`Note not found: ${String(id)}`);
 
       const newPinned = existing.pinned ? 0 : 1;
       db.run("UPDATE notes SET pinned = ? WHERE id = ?", [newPinned, id]);
 
-      return { ...existing, pinned: !existing.pinned };
+      return Promise.resolve({ ...existing, pinned: !existing.pinned });
     },
 
     async toggleArchiveNote(id: NoteId): Promise<NoteWithTags> {
-      const existing = await getNote(id);
+      const existing = readNote(id);
       if (existing === null) throw new Error(`Note not found: ${String(id)}`);
 
       const newArchived = existing.archived ? 0 : 1;
       db.run("UPDATE notes SET archived = ? WHERE id = ?", [newArchived, id]);
 
-      return { ...existing, archived: !existing.archived };
+      return Promise.resolve({ ...existing, archived: !existing.archived });
     },
   };
 }

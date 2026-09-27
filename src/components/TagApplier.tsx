@@ -87,11 +87,11 @@ export function TagApplier({
     return () => { document.removeEventListener('keydown', handleKey); };
   }, [onClose]);
 
-  const appliedSet = new Set(appliedTags.map((t) => t.name.toLowerCase()));
-  const indeterminateSet = new Set((indeterminateTags ?? []).map((t) => t.name.toLowerCase()));
+  const appliedSet = new Set(appliedTags.map((t) => t.name));
+  const indeterminateSet = new Set((indeterminateTags ?? []).map((t) => t.name));
 
-  const isApplied = (tagName: string) => appliedSet.has(tagName.toLowerCase());
-  const isIndeterminate = (tagName: string) => indeterminateSet.has(tagName.toLowerCase());
+  const isApplied = (tagName: string) => appliedSet.has(tagName);
+  const isIndeterminate = (tagName: string) => indeterminateSet.has(tagName);
 
   const handleToggleTag = async (tagName: string) => {
     // Indeterminate or unchecked → apply to all; fully applied → remove from all

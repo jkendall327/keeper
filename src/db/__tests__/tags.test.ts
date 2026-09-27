@@ -178,6 +178,23 @@ describe('Tags', () => {
       expect(fetched?.tags[0]?.name).toBe('existing');
     });
 
+    it.each([false, true])('keeps autotag rules following a renamed tag (merge: %s)', async (merge) => {
+      const note = await api.createNote({ body: 'https://example.com' });
+      await api.addTag(note.id, 'old');
+      if (merge) await api.addTag(note.id, 'new');
+      await api.createAutoTagRule({ pattern: 'example', tagNames: ['old'] });
+      await api.createAutoTagRule({ pattern: 'example', tagNames: ['old', 'new'] });
+
+      await api.renameTag('old', 'new');
+
+      const rules = await api.getAutoTagRules();
+      expect(rules.map((rule) => rule.tagNames)).toEqual([['new'], ['new']]);
+      await api.removeTag(note.id, 'new');
+      await api.runAutoTagRules();
+      expect((await api.getNote(note.id))?.tags.map((tag) => tag.name)).toEqual(['new']);
+      expect((await api.getAllTags()).map((tag) => tag.name)).toEqual(['new']);
+    });
+
     it('is a no-op when renaming to the same name', async () => {
       const note = await api.createNote({ body: 'test' });
       await api.addTag(note.id, 'same');

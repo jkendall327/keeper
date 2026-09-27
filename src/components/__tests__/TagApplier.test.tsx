@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { toNoteId } from '../../db/types.ts';
 import { TagApplier } from '../TagApplier.tsx';
@@ -54,6 +54,22 @@ describe('TagApplier', () => {
     } else {
       Object.defineProperty(HTMLElement.prototype, 'offsetWidth', originalOffsetWidthDescriptor);
     }
+  });
+
+  it('distinguishes tags whose names differ only in capitalization', () => {
+    const lower = { id: 1, name: 'work', icon: null };
+    const upper = { id: 2, name: 'Work', icon: null };
+    const onAddTag = vi.fn().mockResolvedValue(undefined);
+    const onRemoveTag = vi.fn().mockResolvedValue(undefined);
+    const ids = [toNoteId('note-1')];
+    render(<TagApplier noteIds={ids} appliedTags={[lower]} allTags={[lower, upper]}
+      onAddTag={onAddTag} onRemoveTag={onRemoveTag} onClose={vi.fn()} />);
+    expect(screen.getByRole('checkbox', { name: 'work' })).toBeChecked();
+    const unchecked = screen.getByRole('checkbox', { name: 'Work' });
+    expect(unchecked).not.toBeChecked();
+    fireEvent.click(unchecked);
+    expect(onAddTag).toHaveBeenCalledWith(ids, 'Work');
+    expect(onRemoveTag).not.toHaveBeenCalled();
   });
 
   it('opens to the right of the anchor when there is enough space', () => {

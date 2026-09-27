@@ -119,10 +119,10 @@ export function useBulkNoteActions({
   let bulkIndeterminateTags: Tag[] = [];
 
   if (selectedNotes.length > 0) {
-    const tagCounts = new Map<string, { tag: Tag; count: number }>();
+    const tagCounts = new Map<number, { tag: Tag; count: number }>();
     for (const note of selectedNotes) {
       for (const tag of note.tags) {
-        const key = tag.name.toLowerCase();
+        const key = tag.id;
         const entry = tagCounts.get(key);
         if (entry !== undefined) {
           entry.count++;

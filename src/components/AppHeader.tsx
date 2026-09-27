@@ -54,10 +54,12 @@ export function AppHeader({
   const allDisplayedSelected = selectedNoteIds.size === displayedNoteCount && displayedNoteCount > 0;
   const handleAddTagToSelectedNotes = async (noteIds: NoteId[], tagName: string) => {
     await onAddTagToNotes(noteIds, tagName);
+    setShowBulkTagApplier(false);
     clearSelection();
   };
   const handleRemoveTagFromSelectedNotes = async (noteIds: NoteId[], tagName: string) => {
     await onRemoveTagFromNotes(noteIds, tagName);
+    setShowBulkTagApplier(false);
     clearSelection();
   };
 

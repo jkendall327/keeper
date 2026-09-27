@@ -391,6 +391,7 @@ export function useTagMutations() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: keeperKeys.notes }),
       queryClient.invalidateQueries({ queryKey: keeperKeys.tags }),
+      queryClient.invalidateQueries({ queryKey: keeperKeys.autoTagRules }),
       queryClient.invalidateQueries({ queryKey: keeperKeys.reminders }),
     ]);
   };

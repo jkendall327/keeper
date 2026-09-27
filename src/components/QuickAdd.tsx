@@ -10,6 +10,8 @@ interface QuickAddProps {
 export const QuickAdd = forwardRef<HTMLTextAreaElement, QuickAddProps>(
   function QuickAdd({ autoFocus, onCreate }, ref) {
     const [body, setBody] = useState('');
+    const bodyRef = useRef('');
+    const [saveFailed, setSaveFailed] = useState(false);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     useImperativeHandle(ref, () => {
       if (textareaRef.current === null) {
@@ -18,21 +20,30 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, QuickAddProps>(
       return textareaRef.current;
     }, []);
 
+    const changeBody = (value: string) => {
+      bodyRef.current = value;
+      setBody(value);
+    };
+
     const save = async () => {
-      const trimmed = body.trim();
+      const draft = bodyRef.current;
+      const trimmed = draft.trim();
       if (trimmed === '') return;
-      setBody('');
+      changeBody('');
+      setSaveFailed(false);
+      // Blur before awaiting so a completed save cannot submit a newer draft.
+      textareaRef.current?.blur();
       try {
         await onCreate({ body: trimmed });
-        textareaRef.current?.blur();
-      } catch (error) {
-        setBody(trimmed);
-        throw error;
+      } catch {
+        const current = bodyRef.current;
+        changeBody(current === '' ? draft : `${draft}\n${current}`);
+        setSaveFailed(true);
       }
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
         e.preventDefault();
         void save();
       }
@@ -45,12 +56,13 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, QuickAddProps>(
           className={styles.input}
           placeholder="Take a note..."
           value={body}
-          onChange={(e) => { setBody(e.target.value); }}
+          onChange={(e) => { changeBody(e.target.value); }}
           onBlur={() => { void save(); }}
           onKeyDown={handleKeyDown}
           rows={1}
           autoFocus={autoFocus}
         />
+        {saveFailed && <p role="alert">Could not save note. Your text is still here.</p>}
       </div>
     );
   },

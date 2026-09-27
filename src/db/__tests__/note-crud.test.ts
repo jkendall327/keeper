@@ -21,6 +21,23 @@ describe('Note CRUD', () => {
     });
   });
 
+  it('preserves concurrent partial updates to different fields', async () => {
+    const note = await api.createNote({ title: 'Original', body: 'Original body' });
+    await Promise.all([
+      api.updateNote({ id: note.id, title: 'New title' }),
+      api.updateNote({ id: note.id, body: 'https://example.com' }),
+    ]);
+    expect(await api.getNote(note.id)).toMatchObject({
+      title: 'New title', body: 'https://example.com', has_links: true,
+    });
+  });
+
+  it.each(['togglePinNote', 'toggleArchiveNote'] as const)('applies both concurrent %s calls', async (method) => {
+    const note = await api.createNote({ body: 'Note' });
+    await Promise.all([api[method](note.id), api[method](note.id)]);
+    expect(await api.getNote(note.id)).toMatchObject({ pinned: false, archived: false });
+  });
+
   describe('createNote', () => {
     it('creates a note and returns it with correct fields', async () => {
       const note = await api.createNote({ title: 'Test', body: 'Content' });

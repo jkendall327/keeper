@@ -234,6 +234,42 @@ it('plain click in selection mode toggles selection instead of opening modal', a
   });
 });
 
+it.each(['add', 'remove'])('keeps the label menu closed after bulk %s and rectangle reselection', async (operation) => {
+  const user = userEvent.setup();
+  const db = getTestDB();
+  await db.createNote({ body: 'Note to label', initialTagNames: operation === 'remove' ? ['foo'] : [] });
+  await db.createNote({ body: 'Other labelled note', initialTagNames: ['foo'] });
+  await renderApp();
+  await screen.findByText('Note to label');
+
+  const selectWithRectangle = () => {
+    const card = getNoteCardByText('Note to label');
+    const wrapper = card.parentElement?.parentElement;
+    if (wrapper === null || wrapper === undefined) throw new Error('Note grid wrapper not found');
+    setElementRect(wrapper, { left: 0, top: 0, right: 500, bottom: 500 });
+    setElementRect(card, { left: 10, top: 10, right: 110, bottom: 60 });
+    setElementRect(getNoteCardByText('Other labelled note'), { left: 10, top: 150, right: 110, bottom: 200 });
+    fireEvent.pointerDown(wrapper, { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.mouseDown(wrapper, { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.mouseMove(document, { clientX: 120, clientY: 70 });
+    fireEvent.mouseUp(document);
+  };
+
+  selectWithRectangle();
+  await user.click(screen.getByRole('button', { name: 'Label' }));
+  const checkbox = await screen.findByRole('checkbox', { name: 'foo' });
+  expect(checkbox).toHaveProperty('checked', operation === 'remove');
+  await user.click(checkbox);
+  await waitFor(() => { expect(screen.queryByText('1 selected')).not.toBeInTheDocument(); });
+
+  selectWithRectangle();
+  expect(screen.getByText('1 selected')).toBeInTheDocument();
+  expect(screen.queryByPlaceholderText('Enter label name')).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Label' }));
+  expect(await screen.findByRole('checkbox', { name: 'foo' })).toHaveProperty('checked', operation === 'add');
+});
+
 it('clears selected notes that leave the active filtered view', async () => {
   const user = userEvent.setup();
   const db = getTestDB();

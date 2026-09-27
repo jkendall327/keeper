@@ -38,6 +38,8 @@ Run `npm run build`, `npm test` and `npm run lint` to verify your work.
 
 You can assume I'm running the app in the background, so you don't need to start it for me.
 
+The app at `http://127.0.0.1:3001` runs as the user service `keeper.service`. When asked to rebuild or update the running app, use `systemctl --user restart keeper.service`; its startup step runs `npm run build` automatically. A standalone build changes the asset filenames, but the running server retains its old static asset routes, which can leave the page blank. If you run a standalone build while the service is running, restart the service afterward. Verify that the inbox renders in a browser before reporting success; an HTTP 200 alone is insufficient because missing asset requests can return the HTML fallback.
+
 ## Testing
 
 This project prioritizes high-value integration tests over fastidious unit tests with mocks.

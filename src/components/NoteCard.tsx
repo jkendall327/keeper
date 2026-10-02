@@ -37,7 +37,7 @@ interface NoteCardProps {
 export function NoteCard({ note, reminder, allTags, onSelect, onSelectionToggle, onLongPress, noteCommands, isSelected, showLinkPreviews, isMobile, isTrashView, searchQuery = '', substringSearch = false, onTagSelect }: NoteCardProps) {
   const [showTagApplier, setShowTagApplier] = useState(false);
   const [hasFocus, setHasFocus] = useState(false);
-  const { cardRef, visible, height } = useNoteCardVisibility(
+  const { cardRef, visible, controlsVisible, height } = useNoteCardVisibility(
     { note, reminder, showLinkPreviews, isMobile, searchQuery, substringSearch },
     showTagApplier || hasFocus,
   );
@@ -130,7 +130,7 @@ export function NoteCard({ note, reminder, allTags, onSelect, onSelectionToggle,
       }}
     >
       {visible && <>
-      <button
+      {controlsVisible && <button
         type="button"
         className={styles.selectionCheck}
         aria-label={isSelected === true ? 'Selected' : 'Select note'}
@@ -150,8 +150,8 @@ export function NoteCard({ note, reminder, allTags, onSelect, onSelectionToggle,
             <circle cx="10" cy="10" r="8.5" />
           </svg>
         )}
-      </button>
-      {!isMobile && (
+      </button>}
+      {controlsVisible && !isMobile && (
         <div className={styles.topActions}>
           <button
             className={styles.iconButton}
@@ -230,11 +230,11 @@ export function NoteCard({ note, reminder, allTags, onSelect, onSelectionToggle,
           )}
         </div>
       )}
-      <div className={styles.footer}>
+      <div className={clsx(styles.footer, !isMobile && styles.desktopFooter)}>
         <time className={styles.time}>
           {noteDateFormatter.format(new Date(note.updated_at.replace(' ', 'T') + 'Z'))}
         </time>
-        {!isMobile && (
+        {controlsVisible && !isMobile && (
           <div className={styles.bottomActions}>
             <button
               ref={tagBtnRef}

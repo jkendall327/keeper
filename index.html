@@ -7,14 +7,40 @@
     <meta name="theme-color" content="#1a1a1a" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,600;0,800;1,400;1,600;1,800&display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
     <title>keeper</title>
+    <!-- Keep the first loading indicator independent of JavaScript and fonts. -->
+    <style>
+      #keeper-startup-loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #1a1a1a;
+      }
+      #keeper-startup-loading::after {
+        content: '';
+        width: 28px;
+        height: 28px;
+        border: 3px solid rgba(128, 128, 128, 0.3);
+        border-top-color: #646cff;
+        border-radius: 50%;
+        animation: keeper-startup-spin 0.8s linear infinite;
+      }
+      @keyframes keeper-startup-spin {
+        to { transform: rotate(360deg); }
+      }
+      @media (prefers-color-scheme: light) {
+        #keeper-startup-loading { background: #f5f5f5; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #keeper-startup-loading::after { animation: none; }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="keeper-startup-loading" role="status" aria-label="Loading Keeper"></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
       if ('serviceWorker' in navigator) {

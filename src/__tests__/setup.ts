@@ -4,6 +4,12 @@ import { cleanup } from '@testing-library/react';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// happy-dom exposes inert observers but never delivers layout intersections.
+// Exercise the browser-without-observers fallback in general UI tests; the
+// visibility tests install observers with explicitly driven entries.
+Object.defineProperty(globalThis, 'IntersectionObserver', { value: undefined, configurable: true, writable: true });
+Object.defineProperty(globalThis, 'ResizeObserver', { value: undefined, configurable: true, writable: true });
+
 // Stub EventSource for jsdom (used by query invalidation SSE)
 if (typeof globalThis.EventSource === 'undefined') {
   globalThis.EventSource = class EventSource {

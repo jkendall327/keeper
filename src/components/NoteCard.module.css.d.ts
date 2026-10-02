@@ -2,6 +2,7 @@ declare const styles: {
   readonly "body": string;
   readonly "bottomActions": string;
   readonly "card": string;
+  readonly "desktopFooter": string;
   readonly "dueLabel": string;
   readonly "filledIcon": string;
   readonly "footer": string;

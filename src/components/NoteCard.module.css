@@ -171,6 +171,11 @@
   margin-top: 8px;
 }
 
+.desktopFooter {
+  /* Reserve the toolbar's 20px icons and 4px padding before it mounts. */
+  min-height: 28px;
+}
+
 .time {
   font-size: 0.75rem;
   opacity: 0.5;

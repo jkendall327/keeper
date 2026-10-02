@@ -86,6 +86,22 @@ function setup() {
 }
 
 describe('offscreen note contents', () => {
+  it('measures content without mounting controls until the card is nearby', () => {
+    const { card } = setup();
+    expect(screen.getByText('Original content')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy note' })).not.toBeInTheDocument();
+    intersect(card, true);
+    expect(screen.getByRole('button', { name: 'Copy note' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select note' })).toBeInTheDocument();
+    resize(card, 300);
+    intersect(card, false);
+    resize(card, 200);
+    expect(screen.getByText('Original content')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy note' })).not.toBeInTheDocument();
+    fireEvent.focus(card);
+    expect(screen.getByRole('button', { name: 'Copy note' })).toBeInTheDocument();
+  });
+
   it('replaces distant contents with an accurately sized, selectable card and restores them nearby', () => {
     const { card, props } = setup();
     expect(screen.getByText('Original content')).toBeInTheDocument();
@@ -170,6 +186,39 @@ describe('offscreen note contents', () => {
       intersectionCallback(elements.map((element) => entry(element, false)), {} as IntersectionObserver);
       expect(callbacks.reduce((count, callback) => count + callback.mock.calls.length, 0)).toBe(size);
       for (const clean of cleanups) clean();
+    }
+  });
+
+  it('keeps initial DOM work linear and control creation bounded by nearby cards', () => {
+    const { props, unmount } = setup();
+    unmount();
+    let previousInitialElements = 0;
+    let previousNearbyAllocations = 0;
+    for (const size of [16, 32, 64]) {
+      const rendered = render(<>{Array.from({ length: size }, (_, index) => (
+        <NoteCard {...props} key={index} note={{ ...note, id: toNoteId(`note-${String(index)}`) }} />
+      ))}</>);
+      const cards = Array.from(rendered.container.querySelectorAll<HTMLElement>('[data-note-id]'));
+      const initialElements = rendered.container.querySelectorAll('*').length;
+      expect(rendered.container.querySelectorAll('button')).toHaveLength(0);
+      if (previousInitialElements > 0) expect(initialElements).toBe(previousInitialElements * 2);
+      previousInitialElements = initialElements;
+
+      // Count both HTML and SVG allocations along the real observer -> React
+      // update path, with a fixed visible population and a growing collection.
+      const htmlAllocations = vi.spyOn(document, 'createElement');
+      const svgAllocations = vi.spyOn(document, 'createElementNS');
+      act(() => {
+        intersectionCallback(cards.map((card, index) => entry(card, index < 2)), {} as IntersectionObserver);
+      });
+      const nearbyAllocations = htmlAllocations.mock.calls.length + svgAllocations.mock.calls.length;
+      htmlAllocations.mockRestore();
+      svgAllocations.mockRestore();
+      expect(screen.getAllByRole('button', { name: 'Copy note' })).toHaveLength(2);
+      expect(nearbyAllocations).toBeGreaterThan(0);
+      if (previousNearbyAllocations > 0) expect(nearbyAllocations).toBe(previousNearbyAllocations);
+      previousNearbyAllocations = nearbyAllocations;
+      rendered.unmount();
     }
   });
 });

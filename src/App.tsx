@@ -12,6 +12,7 @@ import {
   useAppSettings,
   useDisplayedNotes,
   useExtensionEvents,
+  useKeeperStartup,
   useNoteMutations,
   useReminderMutations,
   useReminders,
@@ -23,6 +24,7 @@ import { useIsMobile } from './hooks/useIsMobile.ts';
 import { useKeeperRouteState } from './hooks/useKeeperRouteState.ts';
 import { useWebShareTarget } from './hooks/useWebShareTarget.ts';
 import { AppHeader } from './components/AppHeader.tsx';
+import { LoadingIndicator } from './components/LoadingIndicator.tsx';
 import { AppLayout } from './components/app/AppLayout.tsx';
 import { ExportModal } from './components/ExportModal.tsx';
 import { NotesPanel } from './components/NotesPanel.tsx';
@@ -44,6 +46,11 @@ function filterKey(filter: FilterType) {
 const EMPTY_REMINDER_MAP = new Map<NoteId, Reminder>();
 
 function KeeperApp() {
+  const ready = useKeeperStartup();
+  return ready ? <KeeperContent /> : <LoadingIndicator />;
+}
+
+function KeeperContent() {
   const noteMutations = useNoteMutations();
   const { acknowledgeDue } = useReminderMutations();
   const { data: reminderEntries = [] } = useReminders();
@@ -190,7 +197,7 @@ function KeeperApp() {
 
 function App() {
   return (
-    <Suspense fallback={<p className={styles.loading}>Loading...</p>}>
+    <Suspense fallback={<LoadingIndicator />}>
       <RouterProvider router={router} />
     </Suspense>
   );
@@ -253,7 +260,12 @@ const routeTree = rootRoute.addChildren([
   chatRoute,
 ]);
 
-const router = createRouter({ routeTree });
+const router = createRouter({
+  routeTree,
+  defaultPendingComponent: LoadingIndicator,
+  defaultPendingMs: 0,
+  defaultPendingMinMs: 0,
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

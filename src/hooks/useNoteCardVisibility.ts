@@ -20,6 +20,10 @@ export function useNoteCardVisibility(layout: CardLayout, keepVisible: boolean) 
     measurement.isMobile === isMobile && measurement.searchQuery === searchQuery &&
     measurement.substringSearch === substringSearch;
   const visible = keepVisible || !measuredCurrentContent || measurement.visible;
+  // Measuring card content does not require mounting its action toolbar. Keep
+  // those controls limited to nearby or focused cards, including on first load.
+  const controlsVisible = keepVisible || measurement?.nearby === true ||
+    typeof IntersectionObserver === 'undefined' || typeof ResizeObserver === 'undefined';
 
   useLayoutEffect(() => {
     const card = cardRef.current;
@@ -29,5 +33,5 @@ export function useNoteCardVisibility(layout: CardLayout, keepVisible: boolean) 
     });
   }, [note, reminder, showLinkPreviews, isMobile, searchQuery, substringSearch]);
 
-  return { cardRef, visible, height: measurement?.height };
+  return { cardRef, visible, controlsVisible, height: measurement?.height };
 }

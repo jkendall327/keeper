@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQueries, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { useKeeperServices } from '../services.ts';
+import type { KeeperClient } from '../db/db-client.ts';
 import type {
   AppSettings,
   AutoTagRuleInput,
@@ -40,12 +41,43 @@ export const keeperKeys = {
   reminder: (noteId: NoteId) => ['reminders', 'note', noteId] as const,
 };
 
-export function useInboxNotes() {
-  const { client } = useKeeperServices();
-  return useSuspenseQuery({
+function inboxOptions(client: KeeperClient) {
+  return queryOptions({
     queryKey: keeperKeys.inbox,
     queryFn: ({ signal }) => client.notes.list({ signal }),
   });
+}
+
+function tagsOptions(client: KeeperClient) {
+  return queryOptions({
+    queryKey: keeperKeys.tags,
+    queryFn: ({ signal }) => client.tags.list({ signal }),
+  });
+}
+
+function settingsOptions(client: KeeperClient) {
+  return queryOptions({
+    queryKey: keeperKeys.settings,
+    queryFn: ({ signal }) => client.settings.get({ signal }),
+  });
+}
+
+export function useKeeperStartup() {
+  const { client } = useKeeperServices();
+  // Start prerequisites together and explicitly render the loading state. Using
+  // Suspense here also adds React's fallback-reveal throttle to fast responses.
+  const results = useQueries({
+    queries: [tagsOptions(client), settingsOptions(client), inboxOptions(client)],
+  });
+  for (const result of results) {
+    if (result.data === undefined && result.isError) throw result.error;
+  }
+  return results.every((result) => result.data !== undefined);
+}
+
+export function useInboxNotes() {
+  const { client } = useKeeperServices();
+  return useSuspenseQuery(inboxOptions(client));
 }
 
 export function useSystemStatus() {
@@ -62,10 +94,7 @@ export function useSystemStatus() {
 
 export function useTags() {
   const { client } = useKeeperServices();
-  return useSuspenseQuery({
-    queryKey: keeperKeys.tags,
-    queryFn: ({ signal }) => client.tags.list({ signal }),
-  });
+  return useSuspenseQuery(tagsOptions(client));
 }
 
 export function useDisplayedNotes(
@@ -184,10 +213,7 @@ export function useReminderMutations() {
 
 export function useAppSettings() {
   const { client } = useKeeperServices();
-  const { data } = useSuspenseQuery({
-    queryKey: keeperKeys.settings,
-    queryFn: ({ signal }) => client.settings.get({ signal }),
-  });
+  const { data } = useSuspenseQuery(settingsOptions(client));
 
   return data;
 }

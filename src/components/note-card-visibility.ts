@@ -1,11 +1,13 @@
 export interface CardVisibility {
   visible: boolean;
+  nearby: boolean;
   height: number;
 }
 
 interface Registration {
   notify: (visibility: CardVisibility) => void;
   width: number | null;
+  nearby: boolean;
 }
 
 // Share observers across cards: scrolling processes only entries whose proximity
@@ -18,7 +20,7 @@ const pendingMeasurements = new Set<HTMLElement>();
 
 function remeasure(element: HTMLElement, registration: Registration) {
   intersections?.unobserve(element);
-  registration.notify({ visible: true, height: 0 });
+  registration.notify({ visible: true, nearby: registration.nearby, height: 0 });
   pendingMeasurements.add(element);
   if (pendingFrame !== null) return;
   // Re-observe after React has restored the content, so the next intersection
@@ -45,7 +47,8 @@ export function observeNoteCard(element: HTMLElement, notify: Registration['noti
         const registration = registrations.get(entry.target as HTMLElement);
         if (registration === undefined || pendingMeasurements.has(entry.target as HTMLElement)) continue;
         const height = entry.boundingClientRect.height;
-        registration.notify({ visible: entry.isIntersecting || height <= 0, height });
+        registration.nearby = entry.isIntersecting;
+        registration.notify({ visible: entry.isIntersecting || height <= 0, nearby: entry.isIntersecting, height });
       }
     }, { rootMargin: '1200px 0px' });
     sizes = new ResizeObserver((entries) => {
@@ -62,7 +65,7 @@ export function observeNoteCard(element: HTMLElement, notify: Registration['noti
     });
     fonts?.addEventListener('loadingdone', fontsChanged);
   }
-  registrations.set(element, { notify, width: null });
+  registrations.set(element, { notify, width: null, nearby: false });
   intersections.observe(element);
   sizes?.observe(element);
   return () => {

@@ -81,8 +81,9 @@ export function NoteModalEditor({
 
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
-    const before = body.substring(0, start);
-    const after = body.substring(end);
+    const currentBody = textarea.value;
+    const before = currentBody.substring(0, start);
+    const after = currentBody.substring(end);
     const insertedMarkdown = insertions.join('\n\n');
 
     const spacing = before.endsWith('\n\n') ? '' : '\n\n';
@@ -126,7 +127,7 @@ export function NoteModalEditor({
 
     if (e.key === 'Enter' && !ctrl && !e.shiftKey) {
       const textarea = e.currentTarget;
-      const { selectionStart } = textarea;
+      const { selectionStart, selectionEnd } = textarea;
       const textBefore = textarea.value.slice(0, selectionStart);
       const currentLineStart = textBefore.lastIndexOf('\n') + 1;
       const currentLine = textBefore.slice(currentLineStart);
@@ -134,7 +135,7 @@ export function NoteModalEditor({
       if (/^- \S/.test(currentLine) || (currentLine.startsWith('- ') && currentLine.length > 2)) {
         e.preventDefault();
         bodyNextCheckpointRef.current = true;
-        const textAfter = textarea.value.slice(selectionStart);
+        const textAfter = textarea.value.slice(selectionEnd);
         const newValue = textBefore + '\n- ' + textAfter;
         onBodyChange(newValue);
         pushBodyCheckpoint(newValue);
@@ -149,7 +150,7 @@ export function NoteModalEditor({
       if (currentLine === '- ') {
         e.preventDefault();
         bodyNextCheckpointRef.current = true;
-        const textAfter = textarea.value.slice(selectionStart);
+        const textAfter = textarea.value.slice(selectionEnd);
         const newValue = textBefore.slice(0, currentLineStart) + textAfter;
         onBodyChange(newValue);
         pushBodyCheckpoint(newValue);

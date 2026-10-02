@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { renderApp } from './app-test-utils';
 
@@ -43,5 +43,31 @@ describe('App markdown editing', () => {
     await waitFor(() => {
       expect(bodyInput).toHaveValue('- item\n');
     });
+  });
+
+  it('replaces selected text when continuing a bullet list', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const bodyInput = await openModalWithBody(user, '- first selected tail') as HTMLTextAreaElement;
+    bodyInput.setSelectionRange(7, 16);
+    await user.keyboard('{Enter}');
+    expect(bodyInput).toHaveValue('- first\n-  tail');
+  });
+
+  it('keeps text typed while an image paste is still loading', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const bodyInput = await openModalWithBody(user, 'Original') as HTMLTextAreaElement;
+    let resolveBuffer!: (buffer: ArrayBuffer) => void;
+    const pendingBuffer = new Promise<ArrayBuffer>((resolve) => { resolveBuffer = resolve; });
+    const image = new File(['image'], 'pasted.png', { type: 'image/png' });
+    image.arrayBuffer = () => pendingBuffer;
+    fireEvent.paste(bodyInput, {
+      clipboardData: { items: [{ type: 'image/png', getAsFile: () => image }] },
+    });
+    await user.type(bodyInput, ' typed during upload');
+    await act(async () => { resolveBuffer(new ArrayBuffer(1)); await pendingBuffer; });
+    await waitFor(() => { expect(bodyInput.value).toContain('media://'); });
+    expect(bodyInput.value).toContain('Original typed during upload');
   });
 });

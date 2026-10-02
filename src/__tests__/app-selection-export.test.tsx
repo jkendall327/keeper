@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { getNoteCardByText, getTestDB, renderApp } from './app-test-utils';
+import { getNoteCardByText, getTestDB, renderApp, TestEventSource } from './app-test-utils';
 
 describe('App selection, export, and toolbar actions', () => {
 it('clears bulk selection when the search query changes', async () => {
@@ -347,6 +347,47 @@ it('burn button appears only after export and moves notes to trash on click', as
   });
 
   window.confirm = originalConfirm;
+});
+
+it('drops background-archived notes from selection and only burns the exported notes', async () => {
+  const user = userEvent.setup();
+  const db = getTestDB();
+  const hidden = await db.createNote({ body: 'Archived elsewhere' });
+  const visible = await db.createNote({ body: 'Still in the inbox' });
+  await renderApp();
+  await user.click(screen.getByRole('button', { name: 'Select All' }));
+  expect(screen.getByText('2 selected')).toBeInTheDocument();
+
+  await db.archiveNotes([hidden.id]);
+  act(() => { TestEventSource.instances.forEach((source) => { source.emit('refresh'); }); });
+  await waitFor(() => { expect(screen.queryByText('Archived elsewhere')).not.toBeInTheDocument(); });
+  expect(screen.getByText('1 selected')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Export' }));
+  expect(screen.getByLabelText('Export preview')).toHaveValue('Still in the inbox');
+  await user.click(screen.getByRole('button', { name: 'Download .txt' }));
+  await user.click(screen.getByRole('button', { name: 'Move this note to trash' }));
+  await waitFor(async () => {
+    expect((await db.getNote(visible.id))?.trashed).toBe(true);
+  });
+  expect((await db.getNote(hidden.id))?.trashed).toBe(false);
+});
+
+it('requires exporting again when a selected note changes after export', async () => {
+  const user = userEvent.setup();
+  const db = getTestDB();
+  const note = await db.createNote({ body: 'Exported content' });
+  await renderApp();
+  await user.click(screen.getByRole('button', { name: 'Select All' }));
+  await user.click(screen.getByRole('button', { name: 'Export' }));
+  await user.click(screen.getByRole('button', { name: 'Download .txt' }));
+  expect(screen.getByRole('button', { name: 'Move this note to trash' })).toBeInTheDocument();
+
+  await db.updateNote({ id: note.id, body: 'New content added elsewhere' });
+  act(() => { TestEventSource.instances.forEach((source) => { source.emit('refresh'); }); });
+  await waitFor(() => { expect(screen.getByLabelText('Export preview')).toHaveValue('New content added elsewhere'); });
+  expect(screen.queryByRole('button', { name: 'Move this note to trash' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Download .txt' }));
+  expect(screen.getByRole('button', { name: 'Move this note to trash' })).toBeInTheDocument();
 });
 
 it('runs autotag rules from the toolbar and archives matching notes', async () => {

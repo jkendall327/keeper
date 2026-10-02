@@ -18,7 +18,12 @@ export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: Ex
   const [sorted, setSorted] = useState(false);
   const [copied, setCopied] = useState(false);
   const [separator, setSeparator] = useState<'\n' | '\n\n'>('\n');
-  const [exportCompleted, setExportCompleted] = useState(false);
+  const [exportedNotes, setExportedNotes] = useState<NoteWithTags[] | null>(null);
+  const exportCompleted = exportedNotes !== null && notes.length > 0 &&
+    exportedNotes.length === notes.length && notes.every((note, index) => {
+      const exported = exportedNotes[index];
+      return exported?.id === note.id && exported.title === note.title && exported.body === note.body;
+    });
 
   const textOutput = notes.map((n) => n.body).join(separator);
 
@@ -39,7 +44,7 @@ export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: Ex
       await navigator.clipboard.writeText(output);
       setCopied(true);
       setCopyFailed(false);
-      setExportCompleted(true);
+      setExportedNotes(notes);
       setTimeout(() => { setCopied(false); }, 1500);
     } catch {
       setCopyFailed(true);
@@ -55,10 +60,11 @@ export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: Ex
     a.download = mode === 'text' ? 'notes.txt' : 'urls.txt';
     a.click();
     URL.revokeObjectURL(url);
-    setExportCompleted(true);
+    setExportedNotes(notes);
   };
 
   const handleBurn = () => {
+    if (!exportCompleted) return;
     onClose();
     onDelete();
   };
@@ -124,7 +130,7 @@ export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: Ex
 
         <div className={styles.actions}>
           <button className={clsx(styles.actionButton, styles.copyButton)} onClick={() => { void handleCopy(); }}>
-            {copied ? 'Copied!' : copyFailed ? 'Copy failed' : 'Copy to clipboard'}
+            {copied && exportCompleted ? 'Copied!' : copyFailed ? 'Copy failed' : 'Copy to clipboard'}
           </button>
           <button className={styles.actionButton} onClick={handleDownload}>
             Download .txt

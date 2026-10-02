@@ -42,11 +42,17 @@ export function useBulkNoteActions({
   restoreNotes,
   trashNotes,
 }: UseBulkNoteActionsOptions) {
-  const [selectedNoteIds, setSelectedNoteIds] = useState<Set<NoteId>>(new Set());
+  const [selection, setSelectedNoteIds] = useState<Set<NoteId>>(new Set());
   const [cleanupStatus, setCleanupStatus] = useState('');
 
   const displayedNoteIds = displayedNotes.map((note) => note.id);
-  const selectedNotes = displayedNotes.filter((note) => selectedNoteIds.has(note.id));
+  const selectedNotes = displayedNotes.filter((note) => selection.has(note.id));
+  const selectedNoteIds = selectedNotes.length === selection.size
+    ? selection
+    : new Set(selectedNotes.map((note) => note.id));
+  // Reconcile before exposing actions so a background refresh cannot leave
+  // invisible notes selected or burn notes absent from the export preview.
+  if (selectedNoteIds !== selection) setSelectedNoteIds(selectedNoteIds);
 
   const clearSelection = () => {
     setSelectedNoteIds(new Set());
@@ -74,15 +80,15 @@ export function useBulkNoteActions({
       if (!(target instanceof HTMLElement)) return;
       const tag = target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable) return;
-      if (selectedNoteIds.size === 0) return;
+      if (selection.size === 0) return;
       e.preventDefault();
-      void deleteOrTrashSelectedNotes(Array.from(selectedNoteIds), isTrashView, deleteNotes, trashNotes).then((deleted) => {
+      void deleteOrTrashSelectedNotes(Array.from(selection), isTrashView, deleteNotes, trashNotes).then((deleted) => {
         if (deleted) setSelectedNoteIds(new Set());
       });
     };
     document.addEventListener('keydown', handleDeleteKey);
     return () => { document.removeEventListener('keydown', handleDeleteKey); };
-  }, [deleteNotes, isTrashView, selectedNoteIds, setSelectedNoteIds, trashNotes]);
+  }, [deleteNotes, isTrashView, selection, setSelectedNoteIds, trashNotes]);
 
   const handleBulkRestore = async () => {
     const ids = Array.from(selectedNoteIds);

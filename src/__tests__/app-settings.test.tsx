@@ -281,11 +281,17 @@ it('settings button renders the settings icon glyph', async () => {
   it('uploads a backup archive for restore after confirmation', async () => {
     const user = userEvent.setup();
     await useFileBackedTestApp();
+    const db = getTestDB();
+    await db.createNote({ body: 'Note in the backup' });
     const backupResponse = await getTestApiFetch()('/api/backup?includeMedia=true');
     const backupBlob = await backupResponse.blob();
+    await db.createNote({ body: 'Note added after the backup' });
+    await db.updateAppSettings({ advancedModeEnabled: true });
     const confirmMock = vi.fn(() => true);
     vi.stubGlobal('confirm', confirmMock);
     await renderApp();
+    expect(await screen.findByText('Note added after the backup')).toBeInTheDocument();
+    expect(within(getSidebar()).getByText(/v0\.0\.0 \(/)).toBeInTheDocument();
 
     await user.click(screen.getByLabelText('Open settings'));
     await user.click(screen.getByRole('tab', { name: 'Backup & Import' }));
@@ -297,6 +303,11 @@ it('settings button renders the settings icon glyph', async () => {
 
     await screen.findByText(/Restore complete/);
     expect(confirmMock).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.queryByText('Note added after the backup')).not.toBeInTheDocument();
+      expect(within(getSidebar()).queryByText(/v0\.0\.0 \(/)).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Note in the backup')).toBeInTheDocument();
   });
 
   it('shows installed system status in settings', async () => {

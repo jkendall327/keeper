@@ -9,7 +9,6 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { CURRENT_SCHEMA_VERSION, migrate } from "../src/db/migrations.ts";
 import type { SqlRow } from "../src/db/sqlite-db.ts";
@@ -49,6 +48,7 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
       const includeMedia = input.includeMedia ?? true;
       const archive = await createBackupArchive({
         db,
+        dataDir,
         mediaDir,
         includeMedia,
         createdAt: new Date().toISOString(),
@@ -63,7 +63,7 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
     },
 
     async restoreBackup(input) {
-      const tempDir = await mkdtemp(join(tmpdir(), "keeper-restore-"));
+      const tempDir = await mkdtemp(join(dataDir, ".keeper-restore-"));
       await mkdir(backupDir, { recursive: true });
 
       try {
@@ -114,11 +114,12 @@ function backupFilenameStamp(): string {
 
 async function createBackupArchive(input: {
   db: ServerSqliteAdapter;
+  dataDir: string;
   mediaDir: string;
   includeMedia: boolean;
   createdAt: string;
 }): Promise<Buffer> {
-  const tempDir = await mkdtemp(join(tmpdir(), "keeper-backup-"));
+  const tempDir = await mkdtemp(join(input.dataDir, ".keeper-backup-"));
   const snapshotPath = join(tempDir, "keeper.sqlite3");
 
   try {

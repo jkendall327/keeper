@@ -74,7 +74,9 @@ export function BackupImportSettings() {
       );
       setSelectedFile(null);
       if (fileInputRef.current !== null) fileInputRef.current.value = '';
-      await queryClient.invalidateQueries({ queryKey: keeperKeys.systemStatus });
+      // Restore replaces every table. Refresh this tab even if its event stream
+      // is disconnected, and invalidate inactive views before they reopen.
+      await queryClient.invalidateQueries();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to restore backup');
     } finally {

@@ -55,14 +55,18 @@ function setup(size: number, overrides: Partial<ComponentProps<typeof NoteGrid>>
   const wrapper = rendered.container.firstElementChild;
   if (!(wrapper instanceof HTMLElement)) throw new Error('Missing grid');
   const cards = Array.from(wrapper.querySelectorAll<HTMLElement>('[data-note-id]'));
+  const grid = cards[0]?.parentElement?.parentElement;
+  if (grid === null || grid === undefined) throw new Error('Missing masonry group');
   const wrapperBounds = vi.spyOn(wrapper, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 500, 500));
-  const cardBounds = cards.map((card, index) => vi.spyOn(card, 'getBoundingClientRect')
-    .mockReturnValue(new DOMRect(110, 110 + index * 40, 100, 30)));
+  // Without layout, cards use the 150px estimate with 16px gaps in one lane:
+  // card N spans 100 + 166N to 250 + 166N.
+  const gridBounds = vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 500, 500));
+  const cardBounds = cards.map((card) => vi.spyOn(card, 'getBoundingClientRect'));
   const rectangle = document.body.querySelector<HTMLElement>('[aria-hidden="true"][hidden]');
   if (rectangle === null) throw new Error('Missing selection overlay');
   noteLookups.mockClear();
   commits.mockClear();
-  return { ...rendered, wrapper, wrapperBounds, cardBounds, rectangle, onBulkSelect, onClearSelection, noteLookups, commits };
+  return { ...rendered, wrapper, wrapperBounds, gridBounds, cards, cardBounds, rectangle, onBulkSelect, onClearSelection, noteLookups, commits };
 }
 
 describe('note rectangle selection', () => {
@@ -87,7 +91,7 @@ describe('note rectangle selection', () => {
     expect(grid.rectangle.style.height).toBe('102px');
     expect(grid.noteLookups).not.toHaveBeenCalled();
     expect(grid.commits).not.toHaveBeenCalled();
-    expect(grid.cardBounds.reduce((total, spy) => total + spy.mock.calls.length, 0)).toBe(0);
+    expect(grid.gridBounds).not.toHaveBeenCalled();
 
     // Finish before the pending frame: the last movement must still count.
     fireEvent.mouseMove(document, { clientX: 239, clientY: 300 });
@@ -95,8 +99,10 @@ describe('note rectangle selection', () => {
     expect(frames.size).toBe(0);
     expect(grid.rectangle.hidden).toBe(true);
     expect(grid.wrapperBounds).toHaveBeenCalledTimes(6);
-    expect(grid.cardBounds.every((spy) => spy.mock.calls.length === 1)).toBe(true);
-    expect(grid.onBulkSelect).toHaveBeenCalledExactlyOnceWith(new Set(['0', '1', '2', '3', '4']));
+    // One layout read for the group, then a pass over computed positions.
+    expect(grid.gridBounds).toHaveBeenCalledTimes(1);
+    expect(grid.cardBounds.reduce((total, spy) => total + spy.mock.calls.length, 0)).toBe(0);
+    expect(grid.onBulkSelect).toHaveBeenCalledExactlyOnceWith(new Set(['0', '1']));
   });
 
   it('accounts for scrolling and supports reverse additive drags', () => {
@@ -106,11 +112,22 @@ describe('note rectangle selection', () => {
     flushFrame();
     expect(grid.rectangle.style.transform).toBe('translate(105px, 105px)');
     grid.wrapperBounds.mockReturnValue(new DOMRect(100, 80, 500, 500));
+    grid.gridBounds.mockReturnValue(new DOMRect(100, 80, 500, 500));
     fireEvent.scroll(document);
     flushFrame();
     expect(grid.rectangle.style.height).toBe('50px');
     fireEvent.mouseUp(document);
-    expect(grid.onBulkSelect).toHaveBeenCalledExactlyOnceWith(new Set(['3', '0', '1']));
+    // After scrolling 20px the rectangle spans 105 to 155, which only reaches card 0.
+    expect(grid.onBulkSelect).toHaveBeenCalledExactlyOnceWith(new Set(['3', '0']));
+  });
+
+  it('selects cards that have scrolled out of the page', () => {
+    const grid = setup(128);
+    expect(grid.cards.length).toBeLessThan(20);
+    fireEvent.mouseDown(grid.wrapper, { button: 0, clientX: 101, clientY: 101 });
+    fireEvent.mouseMove(document, { clientX: 200, clientY: 100 + 166 * 127 + 1 });
+    fireEvent.mouseUp(document);
+    expect(grid.onBulkSelect).toHaveBeenCalledExactlyOnceWith(new Set(Array.from({ length: 128 }, (_, index) => String(index))));
   });
 
   it('clears selection on a click and ignores gestures starting on a card', () => {

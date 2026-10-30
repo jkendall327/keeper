@@ -10,7 +10,6 @@ import { TagApplier } from './TagApplier.tsx';
 import { selectNotePreviewImage, type SelectedPreviewImage } from './link-preview-selection.ts';
 import type { NoteCommands } from './note-commands.ts';
 import styles from './NoteCard.module.css';
-import { useNoteCardVisibility } from '../hooks/useNoteCardVisibility.ts';
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_MOVE_TOLERANCE = 10;
@@ -37,11 +36,6 @@ interface NoteCardProps {
 // Memoized so adding or refreshing one note does not re-render every other card.
 export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSelect, onSelectionToggle, onLongPress, noteCommands, isSelected, showLinkPreviews, isMobile, isTrashView, searchQuery = '', substringSearch = false, onTagSelect }: NoteCardProps) {
   const [showTagApplier, setShowTagApplier] = useState(false);
-  const [hasFocus, setHasFocus] = useState(false);
-  const { cardRef, visible, controlsVisible, height } = useNoteCardVisibility(
-    { note, reminder, showLinkPreviews, isMobile, searchQuery, substringSearch },
-    showTagApplier || hasFocus,
-  );
   const tagBtnRef = useRef<HTMLButtonElement>(null);
   const closeTagApplier = () => { setShowTagApplier(false); };
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,14 +82,6 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
 
   return (
     <div
-      ref={cardRef}
-      style={visible ? undefined : { height, boxSizing: 'border-box' }}
-      data-note-placeholder={visible ? undefined : ''}
-      aria-label={visible ? undefined : note.title !== '' ? note.title : note.body.slice(0, 160)}
-      onFocusCapture={() => { setHasFocus(true); }}
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setHasFocus(false);
-      }}
       className={clsx(
         styles.card,
         note.pinned && styles.pinned,
@@ -130,8 +116,7 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
         }
       }}
     >
-      {visible && <>
-      {controlsVisible && <button
+      <button
         type="button"
         className={styles.selectionCheck}
         aria-label={isSelected === true ? 'Selected' : 'Select note'}
@@ -151,8 +136,8 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
             <circle cx="10" cy="10" r="8.5" />
           </svg>
         )}
-      </button>}
-      {controlsVisible && !isMobile && (
+      </button>
+      {!isMobile && (
         <div className={styles.topActions}>
           <button
             className={styles.iconButton}
@@ -235,7 +220,7 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
         <time className={styles.time}>
           {noteDateFormatter.format(new Date(note.updated_at.replace(' ', 'T') + 'Z'))}
         </time>
-        {controlsVisible && !isMobile && (
+        {!isMobile && (
           <div className={styles.bottomActions}>
             <button
               ref={tagBtnRef}
@@ -271,7 +256,6 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
           </div>
         )}
       </div>
-      </>}
     </div>
   );
 });

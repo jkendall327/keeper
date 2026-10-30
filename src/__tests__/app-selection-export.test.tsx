@@ -40,18 +40,9 @@ it('ctrl-drag rectangle selection adds to the existing selected notes', async ()
   await user.keyboard('{/Control}');
   expect(getNoteCardByText('Note A')).toHaveAttribute('aria-pressed', 'true');
 
-  const cardA = getNoteCardByText('Note A');
-  const cardB = getNoteCardByText('Note B');
-  const cardC = getNoteCardByText('Note C');
-  const wrapper = cardA.parentElement?.parentElement;
-  if (wrapper === null || wrapper === undefined) throw new Error('Note grid wrapper not found');
-
-  setElementRect(wrapper, { left: 0, top: 0, right: 500, bottom: 500 });
-  setElementRect(cardA, { left: 10, top: 10, right: 110, bottom: 60 });
-  setElementRect(cardB, { left: 10, top: 80, right: 110, bottom: 130 });
-  setElementRect(cardC, { left: 10, top: 150, right: 110, bottom: 200 });
-
-  fireEvent.mouseDown(wrapper, { button: 0, clientX: 0, clientY: 70, ctrlKey: true });
+  // Newest first: C at 0-150, B at 166-316, A at 332-482.
+  const grid = placeNoteGrid('Note A');
+  fireEvent.mouseDown(grid, { button: 0, clientX: 0, clientY: 70, ctrlKey: true });
   fireEvent.mouseMove(document, { clientX: 120, clientY: 210, ctrlKey: true });
   fireEvent.mouseUp(document);
 
@@ -73,17 +64,10 @@ it('starts rectangle selection from the quick-add band above the note grid', asy
     await screen.findByText(text);
   }
 
-  const cardA = getNoteCardByText('Note A');
-  const cardB = getNoteCardByText('Note B');
-  const wrapper = cardA.parentElement?.parentElement;
-  if (wrapper === null || wrapper === undefined) throw new Error('Note grid wrapper not found');
-
-  setElementRect(wrapper, { left: 0, top: 0, right: 500, bottom: 500 });
-  setElementRect(cardA, { left: 10, top: 120, right: 110, bottom: 170 });
-  setElementRect(cardB, { left: 10, top: 190, right: 110, bottom: 240 });
-
-  fireEvent.mouseDown(wrapper, { button: 0, clientX: 250, clientY: 70 });
-  fireEvent.mouseMove(document, { clientX: 0, clientY: 260 });
+  // The grid starts below the quick-add band: B at 120-270, A at 286-436.
+  const grid = placeNoteGrid('Note A', 120);
+  fireEvent.mouseDown(grid, { button: 0, clientX: 250, clientY: 70 });
+  fireEvent.mouseMove(document, { clientX: 0, clientY: 300 });
   fireEvent.mouseUp(document);
 
   await waitFor(() => {
@@ -243,15 +227,11 @@ it.each(['add', 'remove'])('keeps the label menu closed after bulk %s and rectan
   await screen.findByText('Note to label');
 
   const selectWithRectangle = () => {
-    const card = getNoteCardByText('Note to label');
-    const wrapper = card.parentElement?.parentElement;
-    if (wrapper === null || wrapper === undefined) throw new Error('Note grid wrapper not found');
-    setElementRect(wrapper, { left: 0, top: 0, right: 500, bottom: 500 });
-    setElementRect(card, { left: 10, top: 10, right: 110, bottom: 60 });
-    setElementRect(getNoteCardByText('Other labelled note'), { left: 10, top: 150, right: 110, bottom: 200 });
-    fireEvent.pointerDown(wrapper, { button: 0, clientX: 0, clientY: 0 });
-    fireEvent.mouseDown(wrapper, { button: 0, clientX: 0, clientY: 0 });
-    fireEvent.mouseMove(document, { clientX: 120, clientY: 70 });
+    // Newest first: the other note at 0-150, the note to label at 166-316.
+    const grid = placeNoteGrid('Note to label');
+    fireEvent.pointerDown(grid, { button: 0, clientX: 0, clientY: 160 });
+    fireEvent.mouseDown(grid, { button: 0, clientX: 0, clientY: 160 });
+    fireEvent.mouseMove(document, { clientX: 120, clientY: 200 });
     fireEvent.mouseUp(document);
   };
 
@@ -492,6 +472,15 @@ it('export separator toggle switches between compact and spaced output', async (
   expect(spacedValue).toContain('\n\n');
 });
 });
+
+// Rectangle selection hit-tests the computed card layout. The test DOM has no
+// layout, so cards use the 150px estimate with 16px gaps in a single lane.
+function placeNoteGrid(noteText: string, top = 0) {
+  const grid = getNoteCardByText(noteText).parentElement?.parentElement;
+  if (grid === null || grid === undefined) throw new Error('Note grid not found');
+  setElementRect(grid, { left: 0, top, right: 500, bottom: top + 500 });
+  return grid;
+}
 
 function setElementRect(element: Element, rect: { left: number; top: number; right: number; bottom: number }) {
   const width = rect.right - rect.left;

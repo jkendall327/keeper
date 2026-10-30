@@ -21,6 +21,27 @@ it('Ctrl+/ focuses the search input', async () => {
   expect(document.activeElement).toBe(searchInput);
 });
 
+it('Ctrl+F focuses note search except while typing in a text field', async () => {
+  await getTestDB().updateAppSettings({ quickAddAutofocusEnabled: false });
+  await renderApp();
+  const searchInput = screen.getByPlaceholderText(/Search notes/);
+  const quickAdd = await screen.findByPlaceholderText('Take a note...');
+
+  const pressFind = (target: EventTarget) => {
+    const event = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => { target.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+
+  quickAdd.focus();
+  expect(pressFind(quickAdd)).toBe(false);
+  expect(document.activeElement).toBe(quickAdd);
+
+  quickAdd.blur();
+  expect(pressFind(document.body)).toBe(true);
+  expect(document.activeElement).toBe(searchInput);
+});
+
 it('does not autofocus quick add on inbox load when disabled in settings', async () => {
   await getTestDB().updateAppSettings({ quickAddAutofocusEnabled: false });
   await renderApp();

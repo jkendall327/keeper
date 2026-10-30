@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { getTestDB, renderApp } from './app-test-utils.tsx';
 
@@ -47,5 +47,31 @@ describe('adding a note', () => {
     expect(result.cardRenders).toBe(1);
     expect(result.pinnedNoteIndex).toBe(0);
     expect(result.newNoteIndex).toBe(1);
+  });
+});
+
+describe('opening a large inbox', () => {
+  async function measureInboxAt(noteCount: number) {
+    const db = getTestDB();
+    const existing = (await db.getAllNotes()).length;
+    for (let i = existing; i < noteCount; i++) await db.createNote({ body: `Stored note ${String(i)}` });
+    cleanup();
+    const initialRenders = markdownTracker.renderCount;
+    await renderApp();
+    await screen.findByText(`Stored note ${String(noteCount - 1)}`);
+    return {
+      cardRenders: markdownTracker.renderCount - initialRenders,
+      mountedCards: document.querySelectorAll('[data-note-id]').length,
+    };
+  }
+
+  it('renders the same number of cards for 100, 200 and 400 notes', async () => {
+    const small = await measureInboxAt(100);
+    const medium = await measureInboxAt(200);
+    const large = await measureInboxAt(400);
+
+    expect(small.mountedCards).toBeLessThan(30);
+    expect(medium).toEqual(small);
+    expect(large).toEqual(small);
   });
 });

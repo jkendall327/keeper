@@ -14,6 +14,11 @@ import { createSqliteAdapter, type ServerSqliteAdapter } from "../sqlite-adapter
 import { createBackupService } from "../backup-service.ts";
 import { createSystemStatusService } from "../system-status.ts";
 
+// One second apart from 2025-01-15 12:00:00, in the database timestamp format.
+function testTimestamp(seconds: number) {
+  return new Date(Date.UTC(2025, 0, 15, 12, 0, seconds)).toISOString().slice(0, 19).replace("T", " ");
+}
+
 export interface TestApp {
   app: FastifyInstance;
   db: KeeperDB;
@@ -35,7 +40,7 @@ export async function createTestApp(): Promise<TestApp> {
   const db = createKeeperDB({
     db: sqlDb,
     generateId: () => `test-id-${String(++idCounter)}`,
-    now: () => `2025-01-15 12:00:${String(timeCounter++).padStart(2, "0")}`,
+    now: () => testTimestamp(timeCounter++),
   });
 
   const media: MediaHandler = {
@@ -113,7 +118,7 @@ export async function createFileBackedTestApp(): Promise<TestApp> {
   const db = createKeeperDB({
     db: sqlDb,
     generateId: () => `test-id-${String(++idCounter)}`,
-    now: () => `2025-01-15 12:00:${String(timeCounter++).padStart(2, "0")}`,
+    now: () => testTimestamp(timeCounter++),
   });
 
   const mediaDir = join(dataDir, "media");

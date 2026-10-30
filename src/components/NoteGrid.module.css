@@ -13,8 +13,21 @@
 }
 
 .grid {
-  columns: 25ch;
-  column-gap: 16px;
+  position: relative;
+}
+
+.item {
+  position: absolute;
+  top: 0;
+}
+
+/* Sets the narrowest lane; the grid fits as many lanes of this width as it can. */
+.laneProbe {
+  position: absolute;
+  width: 25ch;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .selectionRectangle {
@@ -47,7 +60,4 @@
     padding-left: 8px;
   }
 
-  .grid {
-    columns: 1;
-  }
 }

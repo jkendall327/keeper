@@ -42,7 +42,6 @@ export function NotesPanel({
   const { activeFilter, navigateToFilter, searchQuery, setSearchQuery } = useKeeperRouteState();
   const { data: allTags } = useTags();
   const { createNote } = useNoteMutations();
-  useSearchFocusShortcut(searchInputRef);
 
   const clearSelection = useCallback(() => {
     setSelectedNoteIds(new Set());
@@ -52,6 +51,8 @@ export function NotesPanel({
     () => noteModalRef.current?.isOpen() ?? false,
     [],
   );
+
+  useSearchFocusShortcut({ searchInputRef, isNoteModalOpen, showSettings });
 
   useQuickCaptureShortcut({
     clearSelection,

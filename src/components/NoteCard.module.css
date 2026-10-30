@@ -1,7 +1,5 @@
 .card {
   position: relative;
-  break-inside: avoid;
-  margin-bottom: 16px;
   padding: 12px 16px;
   border: 1px solid var(--color-border-soft);
   border-radius: var(--radius-lg);

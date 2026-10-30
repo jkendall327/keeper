@@ -7,19 +7,37 @@ function isTextEntryTarget(target: EventTarget | null) {
   return tagName === 'INPUT' || tagName === 'TEXTAREA' || target.isContentEditable;
 }
 
-export function useSearchFocusShortcut(searchInputRef: RefObject<HTMLInputElement | null>) {
+interface UseSearchFocusShortcutOptions {
+  searchInputRef: RefObject<HTMLInputElement | null>;
+  isNoteModalOpen: () => boolean;
+  showSettings: boolean;
+}
+
+export function useSearchFocusShortcut({ searchInputRef, isNoteModalOpen, showSettings }: UseSearchFocusShortcutOptions) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key === '/') {
         e.preventDefault();
         searchInputRef.current?.focus();
+        return;
       }
+      // Offscreen notes are not in the page, so the browser's find cannot see
+      // them. Send find to note search, but leave it alone while editing text
+      // or inside a dialog, where the browser's find is still useful.
+      if (e.key.toLowerCase() !== 'f' || e.shiftKey) return;
+      if (isTextEntryTarget(e.target) || isNoteModalOpen() || showSettings) return;
+      const input = searchInputRef.current;
+      if (input === null) return;
+      e.preventDefault();
+      input.focus();
+      input.select();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [searchInputRef]);
+  }, [isNoteModalOpen, searchInputRef, showSettings]);
 }
 
 interface UseQuickCaptureShortcutOptions {

@@ -2,6 +2,8 @@ declare const styles: {
   readonly "content": string;
   readonly "divider": string;
   readonly "grid": string;
+  readonly "item": string;
+  readonly "laneProbe": string;
   readonly "selectionRectangle": string;
   readonly "wrapper": string;
 };

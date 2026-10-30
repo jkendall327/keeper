@@ -1,8 +1,10 @@
-import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNoteGridSelection } from '../hooks/useNoteGridSelection.ts';
-import { type NoteId, type NoteWithTags, type Reminder, type Tag } from '../db/types.ts';
+import { toNoteId, type NoteId, type NoteWithTags, type Reminder, type Tag } from '../db/types.ts';
 import { NoteCard } from './NoteCard.tsx';
+import { NoteMasonryGroup, type FindNotesInBounds } from './NoteMasonryGroup.tsx';
+import { useElementWidth } from '../hooks/useObservedLayout.ts';
 import type { NoteCommands } from './note-commands.ts';
 import styles from './NoteGrid.module.css';
 
@@ -29,9 +31,28 @@ export const NoteGrid = memo(function NoteGrid({
   notes, remindersByNoteId, allTags, onSelect, noteCommands, selectedNoteIds, onBulkSelect, onClearSelection,
   showLinkPreviews, isMobile, isTrashView, preserveOrder = false, topContent, searchQuery = '', substringSearch = false, onTagSelect,
 }: NoteGridProps) {
+  const layoutReadersRef = useRef(new Map<string, FindNotesInBounds>());
+  const findNotesInBounds: FindNotesInBounds = (bounds) =>
+    [...layoutReadersRef.current.values()].flatMap((findNotes) => findNotes(bounds));
   const { wrapperRef, rectangleRef, isDraggingRef, handleMouseDown } = useNoteGridSelection(
-    selectedNoteIds, onBulkSelect, onClearSelection,
+    selectedNoteIds, onBulkSelect, onClearSelection, findNotesInBounds,
   );
+  const setLayoutReader = (group: string, reader: FindNotesInBounds | null) => {
+    if (reader === null) layoutReadersRef.current.delete(group);
+    else layoutReadersRef.current.set(group, reader);
+  };
+
+  const [laneProbe, setLaneProbe] = useState<HTMLDivElement | null>(null);
+  const probedLaneWidth = useElementWidth(laneProbe);
+  const minimumLaneWidth = isMobile ? null : probedLaneWidth;
+  // Offscreen cards unmount, so keep the one being used mounted while it scrolls
+  // away, for example with keyboard focus or an open label menu.
+  const [activeNoteId, setActiveNoteId] = useState<NoteId | null>(null);
+  const trackActiveNote = (event: React.SyntheticEvent) => {
+    const card = (event.target as HTMLElement).closest('[data-note-id]');
+    const id = card?.getAttribute('data-note-id');
+    if (id !== undefined && id !== null && id !== activeNoteId) setActiveNoteId(toNoteId(id));
+  };
 
   const lastClickedRef = useRef<NoteId | null>(null);
 
@@ -119,28 +140,34 @@ export const NoteGrid = memo(function NoteGrid({
     }
   };
 
-  const renderGroup = (group: NoteWithTags[]) => (
-    <div className={styles.grid}>
-      {group.map((note) => (
-        <NoteCard
-          key={note.id}
-          note={note}
-          searchQuery={searchQuery}
-          substringSearch={substringSearch}
-          {...(onTagSelect === undefined ? {} : { onTagSelect })}
-          reminder={remindersByNoteId.get(note.id) ?? null}
-          allTags={allTags}
-          onSelect={handleNoteClick}
-          onSelectionToggle={handleLongPress}
-          onLongPress={handleLongPress}
-          noteCommands={noteCommands}
-          isSelected={selectedNoteIds.has(note.id)}
-          showLinkPreviews={showLinkPreviews}
-          isMobile={isMobile}
-          {...(isTrashView !== undefined ? { isTrashView } : {})}
-        />
-      ))}
-    </div>
+  const renderCard = (note: NoteWithTags) => (
+    <NoteCard
+      note={note}
+      searchQuery={searchQuery}
+      substringSearch={substringSearch}
+      {...(onTagSelect === undefined ? {} : { onTagSelect })}
+      reminder={remindersByNoteId.get(note.id) ?? null}
+      allTags={allTags}
+      onSelect={handleNoteClick}
+      onSelectionToggle={handleLongPress}
+      onLongPress={handleLongPress}
+      noteCommands={noteCommands}
+      isSelected={selectedNoteIds.has(note.id)}
+      showLinkPreviews={showLinkPreviews}
+      isMobile={isMobile}
+      {...(isTrashView !== undefined ? { isTrashView } : {})}
+    />
+  );
+
+  const renderGroup = (name: string, group: NoteWithTags[]) => (
+    <NoteMasonryGroup
+      name={name}
+      notes={group}
+      minimumLaneWidth={minimumLaneWidth}
+      keepMountedNoteId={activeNoteId}
+      renderCard={renderCard}
+      onLayoutReader={setLayoutReader}
+    />
   );
 
   return (
@@ -148,18 +175,21 @@ export const NoteGrid = memo(function NoteGrid({
       ref={wrapperRef}
       className={styles.wrapper}
       onMouseDown={handleMouseDown}
+      onFocusCapture={trackActiveNote}
+      onPointerDownCapture={trackActiveNote}
     >
       <div className={styles.content}>
+        <div ref={setLaneProbe} className={styles.laneProbe} aria-hidden="true" />
         {topContent}
-        {pinnedNotes.length > 0 && renderGroup(pinnedNotes)}
+        {pinnedNotes.length > 0 && renderGroup('pinned', pinnedNotes)}
         {pinnedNotes.length > 0 && regularNotes.length > 0 && (
           <div className={styles.divider} />
         )}
-        {regularNotes.length > 0 && renderGroup(regularNotes)}
+        {regularNotes.length > 0 && renderGroup('regular', regularNotes)}
         {(pinnedNotes.length > 0 || regularNotes.length > 0) && archivedNotes.length > 0 && (
           <div className={styles.divider} />
         )}
-        {archivedNotes.length > 0 && renderGroup(archivedNotes)}
+        {archivedNotes.length > 0 && renderGroup('archived', archivedNotes)}
       </div>
       {createPortal(
         <div ref={rectangleRef} className={styles.selectionRectangle} hidden aria-hidden="true" />,

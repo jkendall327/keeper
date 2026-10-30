@@ -1,5 +1,5 @@
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
-import { toNoteId, type NoteId } from '../db/types.ts';
+import type { NoteId } from '../db/types.ts';
 
 interface DragState {
   startX: number;
@@ -16,6 +16,7 @@ export function useNoteGridSelection(
   selectedNoteIds: Set<NoteId>,
   onBulkSelect: (ids: Set<NoteId>) => void,
   onClearSelection: () => void,
+  findNotesInBounds: (bounds: { left: number; top: number; right: number; bottom: number }) => NoteId[],
 ) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const rectangleRef = useRef<HTMLDivElement>(null);
@@ -111,19 +112,13 @@ export function useNoteGridSelection(
       cancelFrame();
       // Use the latest pointer position even if mouseup precedes the next frame.
       const bounds = measure();
-      const matched = new Set<NoteId>();
-      if (bounds !== null) {
-        const right = bounds.left + bounds.width;
-        const bottom = bounds.top + bounds.height;
-        // The only population-sized work happens once, when the drag finishes.
-        for (const card of wrapper.querySelectorAll<HTMLElement>('[data-note-id]')) {
-          const rect = card.getBoundingClientRect();
-          if (bounds.left < rect.right && right > rect.left && bounds.top < rect.bottom && bottom > rect.top) {
-            const id = card.getAttribute('data-note-id');
-            if (id !== null) matched.add(toNoteId(id));
-          }
-        }
-      }
+      // The only population-sized work happens once, when the drag finishes.
+      const matched = new Set(bounds === null ? [] : findNotesInBounds({
+        left: bounds.left,
+        top: bounds.top,
+        right: bounds.left + bounds.width,
+        bottom: bounds.top + bounds.height,
+      }));
       reset();
       if (bounds === null) {
         onClearSelection();
@@ -152,7 +147,7 @@ export function useNoteGridSelection(
       window.removeEventListener('blur', reset);
       reset();
     };
-  }, [onBulkSelect, onClearSelection]);
+  }, [findNotesInBounds, onBulkSelect, onClearSelection]);
 
   return { wrapperRef, rectangleRef, isDraggingRef, handleMouseDown };
 }

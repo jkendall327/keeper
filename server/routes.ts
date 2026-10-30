@@ -66,7 +66,11 @@ export function registerRoutes(
       input.title = truncateExtensionTitle(input.title, settings.extensionTitleMaxLength);
     }
     const note = await db.createNote(input);
-    broadcast(isExtensionNote ? "extension-note-created" : "refresh");
+    const sourceId = req.headers["x-keeper-source-id"];
+    broadcast(
+      isExtensionNote ? "extension-note-created" : "refresh",
+      typeof sourceId === "string" ? sourceId : undefined,
+    );
     void linkMetadataQueue.enqueueFromBody(note.body);
     return note;
   });

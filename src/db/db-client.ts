@@ -34,7 +34,7 @@ interface SearchRequestOptions extends RequestOptions {
 
 export interface KeeperClient {
   notes: {
-    create(input: CreateNoteInput): Promise<NoteWithTags>;
+    create(input: CreateNoteInput, sourceId?: string): Promise<NoteWithTags>;
     list(options?: RequestOptions): Promise<NoteWithTags[]>;
     get(id: NoteId, options?: RequestOptions): Promise<NoteWithTags | null>;
     resolve(ids: NoteId[], options?: RequestOptions): Promise<NoteResolveResult[]>;
@@ -140,7 +140,13 @@ function withSignal(options?: RequestOptions): RequestInit | undefined {
 export function createHttpClient(fetchFn: FetchFn = (...args) => globalThis.fetch(...args)): KeeperClient {
   return {
     notes: {
-      create: (input) => fetchJson<NoteWithTags>(fetchFn, '/api/notes', jsonOpts('POST', input)),
+      create: (input, sourceId) => fetchJson<NoteWithTags>(fetchFn, '/api/notes', {
+        ...jsonOpts('POST', input),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(sourceId === undefined ? {} : { 'x-keeper-source-id': sourceId }),
+        },
+      }),
       list: (options) => fetchJson<NoteWithTags[]>(fetchFn, '/api/notes', withSignal(options)),
       get: (id, options) => fetchNullable<NoteWithTags>(fetchFn, `/api/notes/${id}`, withSignal(options)),
       resolve: (ids, options) => {

@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { queryOptions, useMutation, useQueries, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import {
+  queryOptions,
+  replaceEqualDeep,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { useKeeperServices } from '../services.ts';
 import type { KeeperClient } from '../db/db-client.ts';
 import type {
@@ -41,10 +50,23 @@ export const keeperKeys = {
   reminder: (noteId: NoteId) => ['reminders', 'note', noteId] as const,
 };
 
+// The default structural sharing matches array items by index, so inserting or
+// moving one note would give every later note a new object and redraw its card.
+// Match notes by ID instead.
+export function shareNotesById(oldData: unknown, newData: unknown): unknown {
+  if (!Array.isArray(oldData) || !Array.isArray(newData)) return replaceEqualDeep(oldData, newData);
+  const oldNotes = oldData as NoteWithTags[];
+  const previousById = new Map(oldNotes.map((note) => [note.id, note]));
+  const notes = (newData as NoteWithTags[]).map((note) => replaceEqualDeep(previousById.get(note.id), note));
+  const unchanged = notes.length === oldNotes.length && notes.every((note, index) => note === oldNotes[index]);
+  return unchanged ? oldData : notes;
+}
+
 function inboxOptions(client: KeeperClient) {
   return queryOptions({
     queryKey: keeperKeys.inbox,
     queryFn: ({ signal }) => client.notes.list({ signal }),
+    structuralSharing: shareNotesById,
   });
 }
 
@@ -138,6 +160,7 @@ export function useDisplayedNotes(
       }
     },
     enabled: viewKey !== null,
+    structuralSharing: shareNotesById,
   });
 
   if (trimmedSearchQuery === '') {
@@ -264,6 +287,59 @@ export function useExtensionEvents() {
   return extensionNoteCreatedCount;
 }
 
+// A new note is the newest unpinned note, so the inbox only needs it inserted
+// after the pinned notes; fetching the whole inbox again would redraw every card.
+async function insertCreatedNoteIntoInbox(queryClient: QueryClient, note: NoteWithTags) {
+  const inbox = queryClient.getQueryState(keeperKeys.inbox);
+  const needsRefresh = inbox?.isInvalidated === true || inbox?.fetchStatus === 'fetching';
+  // An older response must not drop the new note.
+  await queryClient.cancelQueries({ queryKey: keeperKeys.inbox, exact: true });
+  queryClient.setQueryData<NoteWithTags[]>(keeperKeys.inbox, (notes) => {
+    if (notes === undefined || notes.some((existing) => existing.id === note.id)) return notes;
+    const firstUnpinned = notes.findIndex((existing) => !existing.pinned);
+    const index = firstUnpinned === -1 ? notes.length : firstUnpinned;
+    return [...notes.slice(0, index), note, ...notes.slice(index)];
+  });
+  if (needsRefresh) await queryClient.invalidateQueries({ queryKey: keeperKeys.inbox, exact: true });
+}
+
+interface CleanupOptions {
+  autoTag: boolean;
+  archiveTagged: boolean;
+}
+
+// Kept outside the hook: React Compiler cannot optimize a function containing
+// try/finally, and skipping useNoteMutations would make every card's commands change.
+async function runCleanupRequests(
+  client: KeeperClient,
+  { autoTag, archiveTagged }: CleanupOptions,
+  refresh: { notesAndTags: () => Promise<void>; notes: () => Promise<void> },
+) {
+  let matchedNoteCount = 0;
+  let archivedNoteCount = 0;
+  let appliedTagCount = 0;
+  let failed = false;
+  try {
+    if (autoTag) {
+      const result = await client.autoTagRules.run(eventSourceId);
+      matchedNoteCount = result.matchedNoteCount;
+      archivedNoteCount = result.archivedNoteCount;
+      appliedTagCount = result.appliedTagCount;
+    }
+    if (archiveTagged) {
+      archivedNoteCount += (await client.notes.archiveTagged()).archivedNoteCount;
+    }
+    return { matchedNoteCount, archivedNoteCount };
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    // Refresh once, including partial success or an uncertain server result.
+    if (failed || appliedTagCount > 0) await refresh.notesAndTags();
+    else if (archivedNoteCount > 0) await refresh.notes();
+  }
+}
+
 export function useNoteMutations() {
   const { client } = useKeeperServices();
   const queryClient = useQueryClient();
@@ -282,10 +358,17 @@ export function useNoteMutations() {
   };
 
   const createNote = useMutation({
-    mutationFn: (input: CreateNoteInput) => client.notes.create(input),
+    mutationFn: (input: CreateNoteInput) => client.notes.create(input, eventSourceId),
     onSuccess: async (note) => {
       queryClient.setQueryData<NoteWithTags>(keeperKeys.note(note.id), note);
-      await invalidateNotesAndTags();
+      await insertCreatedNoteIntoInbox(queryClient, note);
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: keeperKeys.notes,
+          predicate: (query) => query.queryKey[1] !== 'inbox' && query.queryKey[1] !== 'detail',
+        }),
+        queryClient.invalidateQueries({ queryKey: keeperKeys.tags }),
+      ]);
     },
   });
   const updateNote = useMutation({
@@ -359,32 +442,18 @@ export function useNoteMutations() {
     onSuccess: (_result, { noteIds, tagName }) => finishTagChange(noteIds, { remove: tagName }),
   });
   const runCleanup = useMutation({
-    mutationFn: async ({ autoTag, archiveTagged }: { autoTag: boolean; archiveTagged: boolean }) => {
-      let matchedNoteCount = 0;
-      let archivedNoteCount = 0;
-      let appliedTagCount = 0;
-      let failed = false;
-      try {
-        if (autoTag) {
-          const result = await client.autoTagRules.run(eventSourceId);
-          matchedNoteCount = result.matchedNoteCount;
-          archivedNoteCount = result.archivedNoteCount;
-          appliedTagCount = result.appliedTagCount;
-        }
-        if (archiveTagged) {
-          archivedNoteCount += (await client.notes.archiveTagged()).archivedNoteCount;
-        }
-        return { matchedNoteCount, archivedNoteCount };
-      } catch (error) {
-        failed = true;
-        throw error;
-      } finally {
-        // Refresh once, including partial success or an uncertain server result.
-        if (failed || appliedTagCount > 0) await invalidateNotesAndTags();
-        else if (archivedNoteCount > 0) await invalidateNotes();
-      }
-    },
+    mutationFn: (options: CleanupOptions) => runCleanupRequests(client, options, {
+      notesAndTags: invalidateNotesAndTags,
+      notes: invalidateNotes,
+    }),
   });
+
+  // Wrap the stable mutate functions rather than the mutation results, which are
+  // new objects on every render and would make every card's commands change.
+  const addTagAsync = addTag.mutateAsync;
+  const removeTagAsync = removeTag.mutateAsync;
+  const addTagToNotesAsync = addTagToNotes.mutateAsync;
+  const removeTagFromNotesAsync = removeTagFromNotes.mutateAsync;
 
   return {
     createNote: createNote.mutateAsync,
@@ -401,10 +470,10 @@ export function useNoteMutations() {
     restoreNotes: restoreNotes.mutateAsync,
     togglePinNote: togglePinNote.mutateAsync,
     toggleArchiveNote: toggleArchiveNote.mutateAsync,
-    addTag: (noteId: NoteId, tagName: string) => addTag.mutateAsync({ noteId, tagName }),
-    removeTag: (noteId: NoteId, tagName: string) => removeTag.mutateAsync({ noteId, tagName }),
-    addTagToNotes: (noteIds: NoteId[], tagName: string) => addTagToNotes.mutateAsync({ noteIds, tagName }),
-    removeTagFromNotes: (noteIds: NoteId[], tagName: string) => removeTagFromNotes.mutateAsync({ noteIds, tagName }),
+    addTag: (noteId: NoteId, tagName: string) => addTagAsync({ noteId, tagName }),
+    removeTag: (noteId: NoteId, tagName: string) => removeTagAsync({ noteId, tagName }),
+    addTagToNotes: (noteIds: NoteId[], tagName: string) => addTagToNotesAsync({ noteIds, tagName }),
+    removeTagFromNotes: (noteIds: NoteId[], tagName: string) => removeTagFromNotesAsync({ noteIds, tagName }),
     runCleanup: runCleanup.mutateAsync,
     cleaningUp: runCleanup.isPending,
   };

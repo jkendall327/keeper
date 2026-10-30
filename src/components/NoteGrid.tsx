@@ -1,4 +1,4 @@
-import { memo, useRef, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNoteGridSelection } from '../hooks/useNoteGridSelection.ts';
 import { type NoteId, type NoteWithTags, type Reminder, type Tag } from '../db/types.ts';
@@ -39,6 +39,12 @@ export const NoteGrid = memo(function NoteGrid({
   const regularNotes = preserveOrder ? notes : notes.filter((note) => !note.pinned && !note.archived);
   const archivedNotes = preserveOrder ? [] : notes.filter((note) => note.archived);
   const flatNotes = preserveOrder ? notes : [...pinnedNotes, ...regularNotes, ...archivedNotes];
+  // Read the order through a ref so click handlers, and therefore every card,
+  // stay unchanged when a note is added or refreshed.
+  const flatNotesRef = useRef(flatNotes);
+  useLayoutEffect(() => {
+    flatNotesRef.current = flatNotes;
+  });
 
   const handleNoteClick = (note: NoteWithTags, e?: React.MouseEvent) => {
     // If we just finished a drag, don't do anything
@@ -46,6 +52,7 @@ export const NoteGrid = memo(function NoteGrid({
 
     if (e?.shiftKey === true && lastClickedRef.current !== null) {
       // Shift-click: range select
+      const flatNotes = flatNotesRef.current;
       const lastIdx = flatNotes.findIndex((n) => n.id === lastClickedRef.current);
       const curIdx = flatNotes.findIndex((n) => n.id === note.id);
       if (lastIdx !== -1 && curIdx !== -1) {

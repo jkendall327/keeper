@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { tagDisplayIcon, type NoteWithTags, type Reminder, type Tag } from '../db/types.ts';
 import { formatReminderDateTime } from '../utils/reminders.ts';
@@ -34,7 +34,8 @@ interface NoteCardProps {
   isTrashView?: boolean;
 }
 
-export function NoteCard({ note, reminder, allTags, onSelect, onSelectionToggle, onLongPress, noteCommands, isSelected, showLinkPreviews, isMobile, isTrashView, searchQuery = '', substringSearch = false, onTagSelect }: NoteCardProps) {
+// Memoized so adding or refreshing one note does not re-render every other card.
+export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSelect, onSelectionToggle, onLongPress, noteCommands, isSelected, showLinkPreviews, isMobile, isTrashView, searchQuery = '', substringSearch = false, onTagSelect }: NoteCardProps) {
   const [showTagApplier, setShowTagApplier] = useState(false);
   const [hasFocus, setHasFocus] = useState(false);
   const { cardRef, visible, controlsVisible, height } = useNoteCardVisibility(
@@ -273,7 +274,7 @@ export function NoteCard({ note, reminder, allTags, onSelect, onSelectionToggle,
       </>}
     </div>
   );
-}
+});
 
 function NotePreviewImage({ previewImage }: { previewImage: SelectedPreviewImage }) {
   const [failed, setFailed] = useState(false);

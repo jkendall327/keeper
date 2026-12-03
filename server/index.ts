@@ -80,4 +80,4 @@ app.setNotFoundHandler(async (req, reply) => {
   return reply.sendFile("index.html");
 });
 
-await app.listen({ host: "0.0.0.0", port });
+await app.listen({ host: "127.0.0.1", port });

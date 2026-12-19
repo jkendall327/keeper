@@ -1,9 +1,11 @@
 {
   "name": "Keeper",
   "short_name": "Keeper",
-  "start_url": "/",
+  "id": "/",
+  "scope": "/",
+  "start_url": "/inbox",
   "display": "standalone",
-  "background_color": "#ffffff",
+  "background_color": "#1a1a1a",
   "theme_color": "#1a1a1a",
   "icons": [
     {

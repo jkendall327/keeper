@@ -196,7 +196,20 @@
   }
 }
 
+.sight {
+  display: none;
+}
+
 @media (max-width: 768px) {
+  .sight {
+    display: flex;
+    box-sizing: border-box;
+  }
+
+  .tab, .settingsButton {
+    min-height: 44px;
+  }
+
   .sidebar {
     position: fixed;
     top: 0;

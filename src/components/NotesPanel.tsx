@@ -9,7 +9,8 @@ import { groupNotes } from './note-groups.ts';
 import { NoteGrid } from './NoteGrid.tsx';
 import { NoteModalHost, type NoteModalHostHandle } from './NoteModalHost.tsx';
 import { QuickAdd } from './QuickAdd.tsx';
-import type { CreateNoteInput, NoteId, NoteWithTags, Reminder, Tag } from '../db/types.ts';
+import type { NoteDraft } from '../db/db-client.ts';
+import type { NoteId, NoteWithTags, Reminder, Tag } from '../db/types.ts';
 import styles from './NotesPanel.module.css';
 
 interface NotesPanelProps {
@@ -77,7 +78,7 @@ export function NotesPanel({
   const isRemindersView = activeFilter.type === 'reminders';
   const noteCommands = useNoteCommands({ isTrashView });
 
-  const handleCreateNote = useCallback(async (input: CreateNoteInput) => {
+  const handleCreateNote = useCallback(async (input: NoteDraft) => {
     if (autoApplyActiveTag && activeTag !== undefined) {
       await createNote({ ...input, initialTagNames: [activeTag.name] });
       return;
@@ -115,12 +116,13 @@ export function NotesPanel({
       ) : (
         <QuickAdd
           ref={quickAddRef}
-          autoFocus={quickAddAutofocusEnabled}
+          isMobile={isMobile}
+          autoFocus={!isMobile && quickAddAutofocusEnabled}
           onCreate={handleCreateNote}
         />
       )}
     </>
-  ), [displayedNotes.length, handleCreateNote, isRemindersView, quickAddAutofocusEnabled, searchQuery]);
+  ), [displayedNotes.length, handleCreateNote, isMobile, isRemindersView, quickAddAutofocusEnabled, searchQuery]);
 
   return (
     <>

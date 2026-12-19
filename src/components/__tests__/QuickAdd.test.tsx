@@ -13,7 +13,7 @@ describe('QuickAdd pending saves', () => {
   it('keeps a newer draft focused when an earlier save completes', async () => {
     const pending = pendingSave();
     const onCreate = vi.fn(() => pending.promise);
-    render(<QuickAdd autoFocus onCreate={onCreate} />);
+    render(<QuickAdd isMobile={false} autoFocus onCreate={onCreate} />);
     const input = screen.getByRole('textbox');
     fireEvent.change(input, { target: { value: 'First note' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -29,7 +29,7 @@ describe('QuickAdd pending saves', () => {
   it('preserves both the failed note and newer typing and allows retry', async () => {
     const pending = pendingSave();
     const onCreate = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
-    render(<QuickAdd autoFocus onCreate={onCreate} />);
+    render(<QuickAdd isMobile={false} autoFocus onCreate={onCreate} />);
     const input = screen.getByRole('textbox');
     fireEvent.change(input, { target: { value: 'First note' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -44,7 +44,7 @@ describe('QuickAdd pending saves', () => {
 
   it('does not submit Enter while composing text', () => {
     const onCreate = vi.fn().mockResolvedValue(undefined);
-    render(<QuickAdd autoFocus onCreate={onCreate} />);
+    render(<QuickAdd isMobile={false} autoFocus onCreate={onCreate} />);
     const input = screen.getByRole('textbox');
     fireEvent.change(input, { target: { value: '日本語' } });
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });

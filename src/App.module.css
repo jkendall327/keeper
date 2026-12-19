@@ -1,11 +1,25 @@
 .app {
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
   flex-direction: column;
   max-width: none;
   margin: 0;
   padding: 0 0 0 var(--sidebar-width);
   user-select: none;
+}
+
+.unavailable {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 100dvh;
+  padding: 0 24px;
+  text-align: center;
+}
+
+.unavailable button {
+  background: var(--color-accent-muted);
 }
 
 .layout {

@@ -25,6 +25,8 @@ import type {
 
 type FetchFn = typeof fetch;
 
+export type NoteDraft = CreateNoteInput & { images?: File[] };
+
 export interface RequestOptions {
   signal?: AbortSignal;
 }
@@ -40,7 +42,7 @@ export interface KeeperClient {
     dismiss(id: NoteId): Promise<void>;
   };
   notes: {
-    create(input: CreateNoteInput & { images?: File[] }, sourceId?: string): Promise<NoteWithTags>;
+    create(input: NoteDraft, sourceId?: string): Promise<NoteWithTags>;
     list(options?: RequestOptions): Promise<NoteWithTags[]>;
     get(id: NoteId, options?: RequestOptions): Promise<NoteWithTags | null>;
     resolve(ids: NoteId[], options?: RequestOptions): Promise<NoteResolveResult[]>;

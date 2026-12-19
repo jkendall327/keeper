@@ -96,26 +96,47 @@
 }
 
 @media (max-width: 768px) {
-  .header {
-    gap: 8px;
-    padding: 16px 8px 8px;
-  }
-
-  .search {
-    min-width: 96px;
-    flex-basis: 160px;
-  }
-
-  .actions {
-    gap: 6px;
-  }
-
   .actionButton {
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 6px 8px;
     line-height: 1;
+  }
+
+  .header {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 8px;
+  }
+
+  .search {
+    min-width: 96px;
+    flex-basis: 96px;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+    margin-left: auto;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .actions:has(.bulkActions), .actions:has(.status) {
+    flex-basis: 100%;
+  }
+
+  .bulkCount {
+    margin-right: auto;
+  }
+
+  .bulkActions {
+    gap: 4px;
+  }
+
+  .actionButton, .hamburgerButton {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 

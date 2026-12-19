@@ -3,11 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" sizes="128x128" href="/icons/favicon.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#f5f5f5" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1a1a1a" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
-    <title>keeper</title>
+    <title>Keeper</title>
     <!-- Keep the first loading indicator independent of JavaScript and fonts. -->
     <style>
       #keeper-startup-loading {
@@ -17,7 +18,7 @@
         place-items: center;
         background: #1a1a1a;
       }
-      #keeper-startup-loading::after {
+      #keeper-startup-loading:empty::after {
         content: '';
         width: 28px;
         height: 28px;
@@ -43,8 +44,18 @@
     </div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js');
+      // A failed module download must not leave the startup spinner running forever.
+      setTimeout(() => {
+        const loading = document.getElementById('keeper-startup-loading');
+        if (!loading) return;
+        const retry = document.createElement('button');
+        retry.textContent = 'Reload Keeper';
+        retry.onclick = () => location.reload();
+        loading.removeAttribute('aria-label');
+        loading.append(retry);
+      }, 15000);
+      if ('serviceWorker' in navigator && window.isSecureContext) {
+        navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Keeper service worker', error));
       }
     </script>
   </body>

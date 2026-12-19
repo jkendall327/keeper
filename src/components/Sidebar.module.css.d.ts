@@ -6,6 +6,7 @@ declare const styles: {
   readonly "open": string;
   readonly "settingsButton": string;
   readonly "sidebar": string;
+  readonly "sight": string;
   readonly "tab": string;
   readonly "tabActive": string;
   readonly "tagDelete": string;

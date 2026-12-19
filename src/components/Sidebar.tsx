@@ -71,6 +71,9 @@ export function Sidebar({ tags, activeFilter, advancedModeEnabled, onFilterChang
         >
           <Icon name="notes" size={18} /> Inbox
         </button>
+        <a href="/new-tab" className={clsx(styles.tab, styles.viewTab, styles.sight)}>
+          <Icon name="visibility" size={18} /> In sight
+        </a>
 
         {tags.map((tag) => (
           <div key={tag.id} className={styles.tagItem}>

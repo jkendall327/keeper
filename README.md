@@ -18,9 +18,17 @@ It runs quite fast (all local so no big achievement) but I have spent a fair bit
 
 ### Limitations
 
-I've made some attempts to get the UI responsive for mobile usage, but it's not been a focus so far.
+Keeper needs a connection to its server to load and save notes. The installed app can show a retry screen when the server is unreachable. It doesn't keep an offline copy of the inbox or queue uploads.
 
-I'm trying to get it working as a PWA for mobile usage but not had any success so far.
+### Firefox on Android
+
+Keep the server bound to loopback. Use a private HTTPS address such as [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) pointing to `http://127.0.0.1:3001` at the root of a dedicated origin. Limit access to your own devices. Keeper has no login of its own.
+
+1. Open that HTTPS address in Firefox on your phone. Wait for the inbox to load, then use [Firefox's Install command](https://support.mozilla.org/en-US/kb/use-web-apps-firefox-android) to add Keeper to the home screen.
+2. Open Keeper from the home screen. In **Take a note**, paste text or use the photo button to choose images. Add an optional caption and tap the up arrow to save. Keep the draft open until the upload finishes.
+3. Open **In sight** from the sidebar for the same five slots as the desktop new tab page. You can also open a note and tap the eye.
+
+Firefox for Android [doesn't support receiving shares via the system Share menu](https://web-platform-dx.github.io/web-features-explorer/features/app-share-targets/). Paste links into Keeper or choose images from inside the app.
 
 ## Features
 

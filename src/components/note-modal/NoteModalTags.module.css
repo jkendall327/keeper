@@ -142,14 +142,23 @@
   .tags {
     width: auto;
     flex-shrink: 0;
+    overflow: visible;
+    padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+    gap: 8px;
     border-top: 1px solid var(--color-border-soft);
     border-left: none;
   }
 
+  .input, .suggestion {
+    font-size: 1rem;
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+
   .noteActions {
-    justify-content: flex-start;
-    gap: 12px;
-    padding-top: 16px;
+    justify-content: space-between;
+    gap: 4px;
+    padding-top: 4px;
   }
 
   .iconButton {

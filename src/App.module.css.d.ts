@@ -6,6 +6,7 @@ declare const styles: {
   readonly "loading": string;
   readonly "main": string;
   readonly "sidebarOverlay": string;
+  readonly "unavailable": string;
 };
 export = styles;
 

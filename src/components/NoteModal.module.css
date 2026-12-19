@@ -165,8 +165,24 @@
     max-height: none;
     height: 100%;
     flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border: none;
     border-radius: 0;
+  }
+
+  .editor {
+    flex: 1 0 auto;
+    padding: 0 16px 16px;
+  }
+
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-top: 8px;
+    margin-bottom: 4px;
+    background: light-dark(white, var(--surface-elevated));
   }
 
   .bodyInput {
@@ -176,6 +192,8 @@
 
   .closeButton {
     display: flex;
+    width: 44px;
+    height: 44px;
   }
 }
 

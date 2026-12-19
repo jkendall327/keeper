@@ -70,11 +70,18 @@ const distDir = join(import.meta.dirname, "..", "dist");
 await app.register(fastifyStatic, {
   root: distDir,
   wildcard: false,
+  cacheControl: false,
+  setHeaders(response, path) {
+    // Only the Vite assets have content hashes. Revalidate the entry point,
+    // service worker and manifest so an installed app picks up new builds.
+    response.setHeader("Cache-Control", path.startsWith(join(distDir, "assets") + "/")
+      ? "public, max-age=31536000, immutable" : "no-cache");
+  },
 });
 
 // SPA fallback: serve index.html for non-API routes
 app.setNotFoundHandler(async (req, reply) => {
-  if (req.url.startsWith("/api/")) {
+  if (req.url.startsWith("/api/") || req.url.startsWith("/assets/")) {
     return reply.code(404).send({ error: "Not found" });
   }
   return reply.sendFile("index.html");

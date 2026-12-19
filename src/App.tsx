@@ -47,7 +47,15 @@ function filterKey(filter: FilterType) {
 const EMPTY_REMINDER_MAP = new Map<NoteId, Reminder>();
 
 function KeeperApp() {
-  const ready = useKeeperStartup();
+  const { ready, unavailable, retry } = useKeeperStartup();
+  if (unavailable) {
+    return (
+      <main className={styles.unavailable}>
+        <p role="alert">Couldn’t reach Keeper. Check your connection to the server.</p>
+        <button type="button" onClick={retry}>Try again</button>
+      </main>
+    );
+  }
   return ready ? <SightProvider><KeeperContent /></SightProvider> : <LoadingIndicator />;
 }
 

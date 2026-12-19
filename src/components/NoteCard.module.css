@@ -49,6 +49,17 @@
   display: block;
 }
 
+@media (max-width: 768px) {
+  .selectionCheck {
+    transform: translate(-25%, -50%);
+  }
+
+  .tag {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
 .selectionCheck circle {
   stroke: currentColor;
   stroke-width: 2;

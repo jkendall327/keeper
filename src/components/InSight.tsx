@@ -1,6 +1,8 @@
 import { useContext, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SightContext, useSight, type Change, type Sight } from '../hooks/useSight.ts';
-import { IMAGE_TYPES, MAX_IMAGE_BYTES, SIGHT_LIMIT, type NoteId, type SightNote } from '../db/types.ts';
+import { ImagePicker } from './ImagePicker.tsx';
+import { useDraftImages } from '../hooks/useDraftImages.ts';
+import { SIGHT_LIMIT, type NoteId, type SightNote } from '../db/types.ts';
 import { Icon } from './Icon.tsx';
 import { MarkdownPreview } from './MarkdownPreview.tsx';
 import { clipboardImages } from '../utils/clipboard-images.ts';
@@ -106,49 +108,17 @@ function SightContent({ note }: { note: SightNote }) {
   );
 }
 
-function DraftImage({ file, remove, disabled }: { file: File | string; remove: () => void; disabled: boolean }) {
-  const ref = useRef<HTMLImageElement>(null);
-  useEffect(() => {
-    if (typeof file === 'string') return;
-    const url = URL.createObjectURL(file);
-    if (ref.current !== null) ref.current.src = url;
-    return () => { URL.revokeObjectURL(url); };
-  }, [file]);
-  const name = typeof file === 'string' ? 'GIF' : file.name;
-  return (
-    <div className={styles.thumbnail}>
-      <img ref={ref} alt={name} src={typeof file === 'string' ? file : undefined} referrerPolicy="no-referrer" />
-      <button type="button" aria-label={`Remove ${name}`} disabled={disabled} onClick={remove}>
-        <Icon name="close" size={16} />
-      </button>
-    </div>
-  );
-}
-
 function SightPage() {
   const sight = useContext(SightContext);
   const [body, setBody] = useState('');
   const [pinned, setPinned] = useState(false);
-  const [images, setImages] = useState<(File | string)[]>([]);
-  const [imageError, setImageError] = useState('');
+  const draft = useDraftImages();
   const [dragging, setDragging] = useState(false);
-  const picker = useRef<HTMLInputElement>(null);
   const caption = useRef<HTMLInputElement>(null);
 
   function attach(files: (File | string)[]) {
-    if (files.length === 0 || sight === null || sight.busy || sight.replacement !== null) return;
-    const next = [...images, ...files];
-    if (files.some(file => typeof file !== 'string' && (!IMAGE_TYPES.includes(file.type) || file.size === 0))) {
-      setImageError('Choose a PNG, JPEG, GIF, WebP, AVIF or BMP image.');
-      return;
-    }
-    if (next.reduce((size, file) => size + (typeof file === 'string' ? 0 : file.size), 0) > MAX_IMAGE_BYTES) {
-      setImageError('Images must total 50 MB or less.');
-      return;
-    }
-    setImageError('');
-    setImages(next);
-    caption.current?.focus();
+    if (sight === null || sight.busy || sight.replacement !== null) return;
+    if (draft.attach(files)) caption.current?.focus();
   }
 
   const pasteImages = useEffectEvent((event: ClipboardEvent) => {
@@ -167,7 +137,7 @@ function SightPage() {
 
   if (sight === null) return null;
   const { notes, busy, ready, apply, now } = sight;
-  const canSave = ready && !busy && (body.trim() !== '' || images.length > 0);
+  const canSave = ready && !busy && (body.trim() !== '' || draft.images.length > 0);
   return (
     <main className={styles.page} data-dragging={dragging}
       onDragOver={event => {
@@ -216,33 +186,12 @@ function SightPage() {
         <form className={styles.capture} onSubmit={event => {
           event.preventDefault();
           if (!canSave) return;
-          const links = images.filter(image => typeof image === 'string').map(url => `![GIF](${url})`);
           apply({
-            action: 'create', pinned,
-            body: [body.trim(), ...links].filter(part => part !== '').join('\n\n'),
-            images: images.filter(image => typeof image !== 'string'),
-            saved: () => { setBody(''); setPinned(false); setImages([]); setImageError(''); },
+            action: 'create', pinned, ...draft.withCaption(body),
+            saved: () => { setBody(''); setPinned(false); draft.clear(); },
           });
         }}>
-          {images.length > 0 && (
-            <div className={styles.previews}>
-              {images.map((image, index) => (
-                <DraftImage key={index} file={image} disabled={busy} remove={() => {
-                  setImages(images.filter((_, i) => i !== index));
-                  setImageError('');
-                }} />
-              ))}
-            </div>
-          )}
-          <input hidden type="file" multiple ref={picker} accept={IMAGE_TYPES.join(',')} aria-label="Choose images"
-            onChange={event => {
-              attach(Array.from(event.target.files ?? []));
-              event.target.value = '';
-            }} />
-          <button type="button" disabled={busy} title="Add images" aria-label="Add images"
-            onClick={() => { picker.current?.click(); }}>
-            <Icon name="add_photo_alternate" size={22} />
-          </button>
+          <ImagePicker draft={draft} disabled={busy} onPick={attach} />
           <input ref={caption} placeholder="Add a thought…" aria-label="Add a thought" value={body} readOnly={busy}
             onChange={event => { setBody(event.target.value); }} />
           <button type="button" title="Pin in Keeper" aria-label="Pin in Keeper" aria-pressed={pinned} disabled={busy}
@@ -253,7 +202,7 @@ function SightPage() {
             <Icon name="arrow_upward" size={20} />
           </button>
         </form>
-        {imageError !== '' && <p role="alert" className={styles.imageError}>{imageError}</p>}
+        {draft.error !== '' && <p role="alert" className={styles.imageError}>{draft.error}</p>}
       </div>
     </main>
   );

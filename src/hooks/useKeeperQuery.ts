@@ -10,11 +10,10 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { useKeeperServices } from '../services.ts';
-import type { KeeperClient } from '../db/db-client.ts';
+import type { KeeperClient, NoteDraft } from '../db/db-client.ts';
 import type {
   AppSettings,
   AutoTagRuleInput,
-  CreateNoteInput,
   NoteId,
   NoteWithTags,
   Reminder,
@@ -28,7 +27,8 @@ import type { SystemStatus } from '../system-status.ts';
 import type { FilterType } from '../components/Sidebar.tsx';
 import { canPatchNoteTags, patchCachedNoteTags, type TagChange } from './note-tag-cache.ts';
 
-const eventSourceId = crypto.randomUUID();
+// randomUUID is unavailable on plain HTTP. The stream only needs a unique tab ID.
+const eventSourceId = crypto.getRandomValues(new Uint32Array(4)).join('-');
 
 const EMPTY_NOTES: NoteWithTags[] = [];
 
@@ -66,7 +66,7 @@ export function shareNotesById(oldData: unknown, newData: unknown): unknown {
 function inboxOptions(client: KeeperClient) {
   return queryOptions({
     queryKey: keeperKeys.inbox,
-    queryFn: ({ signal }) => client.notes.list({ signal }),
+    queryFn: ({ signal }) => client.notes.list({ signal: startupSignal(signal) }),
     structuralSharing: shareNotesById,
   });
 }
@@ -74,15 +74,20 @@ function inboxOptions(client: KeeperClient) {
 function tagsOptions(client: KeeperClient) {
   return queryOptions({
     queryKey: keeperKeys.tags,
-    queryFn: ({ signal }) => client.tags.list({ signal }),
+    queryFn: ({ signal }) => client.tags.list({ signal: startupSignal(signal) }),
   });
 }
 
 function settingsOptions(client: KeeperClient) {
   return queryOptions({
     queryKey: keeperKeys.settings,
-    queryFn: ({ signal }) => client.settings.get({ signal }),
+    queryFn: ({ signal }) => client.settings.get({ signal: startupSignal(signal) }),
   });
+}
+
+// A sleeping host or disconnected VPN can leave a connection pending for minutes.
+function startupSignal(signal: AbortSignal) {
+  return AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
 }
 
 export function useKeeperStartup() {
@@ -92,10 +97,14 @@ export function useKeeperStartup() {
   const results = useQueries({
     queries: [tagsOptions(client), settingsOptions(client), inboxOptions(client)],
   });
-  for (const result of results) {
-    if (result.data === undefined && result.isError) throw result.error;
-  }
-  return results.every((result) => result.data !== undefined);
+  const missing = results.filter(result => result.data === undefined);
+  return {
+    ready: missing.length === 0,
+    unavailable: missing.some(result => result.isPaused || result.isError && !result.isFetching),
+    retry: () => {
+      for (const result of missing) void result.refetch();
+    },
+  };
 }
 
 export function useInboxNotes() {
@@ -274,7 +283,14 @@ export function useExtensionEvents() {
     };
 
     const events = new EventSource(`/api/events?sourceId=${eventSourceId}`);
-    events.addEventListener('open', invalidateReminders);
+    // A phone can miss updates while suspended, even within the query stale time.
+    let disconnected = false;
+    events.addEventListener('error', () => { disconnected = true; });
+    events.addEventListener('open', () => {
+      if (disconnected) invalidateExternalData();
+      else invalidateReminders();
+      disconnected = false;
+    });
     events.addEventListener('refresh', invalidateExternalData);
     events.addEventListener('sight-changed', () => {
       void queryClient.invalidateQueries({ queryKey: keeperKeys.sight });
@@ -361,7 +377,8 @@ export function useNoteMutations() {
   };
 
   const createNote = useMutation({
-    mutationFn: (input: CreateNoteInput) => client.notes.create(input, eventSourceId),
+    networkMode: 'always',
+    mutationFn: (input: NoteDraft) => client.notes.create(input, eventSourceId),
     onSuccess: async (note) => {
       queryClient.setQueryData<NoteWithTags>(keeperKeys.note(note.id), note);
       await insertCreatedNoteIntoInbox(queryClient, note);

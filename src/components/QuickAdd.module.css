@@ -27,3 +27,53 @@
   border-color: var(--color-accent);
   min-height: calc(var(--quick-add-collapsed-height) * 2);
 }
+
+.container[data-picker="true"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 3px;
+}
+
+.container[data-picker="true"]:focus-within {
+  border-color: var(--color-accent);
+}
+
+.container[data-picker="true"] .input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  padding: 10px 6px;
+}
+
+.container[data-picker="true"] .input:focus {
+  min-height: 76px;
+}
+
+.container > button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.container > button:disabled {
+  opacity: 0.4;
+}
+
+.container > button:last-of-type:enabled {
+  background: #5258d7;
+  color: white;
+}
+
+.container p {
+  flex-basis: 100%;
+  margin: 6px;
+  color: light-dark(#a62222, #ffa5a5);
+}

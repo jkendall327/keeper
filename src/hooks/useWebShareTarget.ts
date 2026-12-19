@@ -16,7 +16,8 @@ export function useWebShareTarget({ createNote }: UseWebShareTargetOptions) {
     if (processedShareUrl.current === shareUrl) return;
     processedShareUrl.current = shareUrl;
 
-    const params = new URLSearchParams(window.location.search);
+    // Search nicknames can put the text in the fragment to keep it out of server logs.
+    const params = new URLSearchParams(window.location.hash === '' ? window.location.search : window.location.hash.slice(1));
     const title = params.get('title') ?? '';
     const text = params.get('text') ?? '';
     const url = params.get('url') ?? '';
@@ -29,7 +30,7 @@ export function useWebShareTarget({ createNote }: UseWebShareTargetOptions) {
 
     void (async () => {
       if (body !== '') {
-        await createNote({ body });
+        await createNote({ body, pinned: params.get('pin') === '1' });
       }
 
       await navigate({ to: '/inbox', replace: true, search: {} });

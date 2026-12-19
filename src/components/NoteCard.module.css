@@ -94,6 +94,7 @@
   gap: 4px;
 }
 
+.card:focus-within .bottomActions,
 .card:hover .bottomActions,
 .tagOpen .bottomActions {
   transition: none;

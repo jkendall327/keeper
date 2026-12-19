@@ -14,6 +14,7 @@ import type {
   ReminderSummary,
   ReminderWithNote,
   SearchResult,
+  SightNote,
   StoreMediaInput,
   SetReminderInput,
   Tag,
@@ -33,8 +34,13 @@ interface SearchRequestOptions extends RequestOptions {
 }
 
 export interface KeeperClient {
+  sight: {
+    list(options?: RequestOptions): Promise<SightNote[]>;
+    keep(id: NoteId, replaceId?: NoteId): Promise<void>;
+    dismiss(id: NoteId): Promise<void>;
+  };
   notes: {
-    create(input: CreateNoteInput, sourceId?: string): Promise<NoteWithTags>;
+    create(input: CreateNoteInput & { images?: File[] }, sourceId?: string): Promise<NoteWithTags>;
     list(options?: RequestOptions): Promise<NoteWithTags[]>;
     get(id: NoteId, options?: RequestOptions): Promise<NoteWithTags | null>;
     resolve(ids: NoteId[], options?: RequestOptions): Promise<NoteResolveResult[]>;
@@ -139,14 +145,25 @@ function withSignal(options?: RequestOptions): RequestInit | undefined {
 
 export function createHttpClient(fetchFn: FetchFn = (...args) => globalThis.fetch(...args)): KeeperClient {
   return {
+    sight: {
+      list: (options) => fetchJson<SightNote[]>(fetchFn, '/api/in-sight', withSignal(options)),
+      keep: (id, replaceId) => fetchVoid(fetchFn, `/api/in-sight/${id}`, jsonOpts('PUT', { replaceId })),
+      dismiss: (id) => fetchVoid(fetchFn, `/api/in-sight/${id}`, { method: 'DELETE' }),
+    },
     notes: {
-      create: (input, sourceId) => fetchJson<NoteWithTags>(fetchFn, '/api/notes', {
-        ...jsonOpts('POST', input),
-        headers: {
-          'Content-Type': 'application/json',
-          ...(sourceId === undefined ? {} : { 'x-keeper-source-id': sourceId }),
-        },
-      }),
+      create: ({ images = [], ...note }, sourceId) => {
+        const headers: Record<string, string> = {};
+        if (sourceId !== undefined) headers['x-keeper-source-id'] = sourceId;
+        if (images.length === 0) {
+          return fetchJson<NoteWithTags>(fetchFn, '/api/notes', {
+            ...jsonOpts('POST', note), headers: { ...headers, 'Content-Type': 'application/json' },
+          });
+        }
+        const form = new FormData();
+        form.append('note', JSON.stringify(note));
+        for (const image of images) form.append('image', image);
+        return fetchJson<NoteWithTags>(fetchFn, '/api/notes', { method: 'POST', headers, body: form });
+      },
       list: (options) => fetchJson<NoteWithTags[]>(fetchFn, '/api/notes', withSignal(options)),
       get: (id, options) => fetchNullable<NoteWithTags>(fetchFn, `/api/notes/${id}`, withSignal(options)),
       resolve: (ids, options) => {

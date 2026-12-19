@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import type { Media, NoteId, StoreMediaInput } from "../src/db/types.ts";
+import type { Media, NewMedia, NoteId, StoreMediaInput } from "../src/db/types.ts";
 import type { SqliteDb } from "../src/db/sqlite-db.ts";
 import { formatSqliteTimestamp } from "../src/db/timestamps.ts";
 
@@ -11,6 +11,8 @@ function mimeToExt(mime: string): string {
     "image/jpeg": "jpg",
     "image/gif": "gif",
     "image/webp": "webp",
+    "image/avif": "avif",
+    "image/bmp": "bmp",
     "audio/mpeg": "mp3",
     "audio/ogg": "ogg",
     "video/mp4": "mp4",
@@ -19,7 +21,13 @@ function mimeToExt(mime: string): string {
   return map[mime] ?? "bin";
 }
 
+export interface StagedMedia {
+  image: NewMedia;
+  discard(): Promise<void>;
+}
+
 export interface MediaHandler {
+  stageImage(mimeType: string, data: Buffer): Promise<StagedMedia>;
   storeMedia(input: StoreMediaInput): Promise<Media>;
   serveMedia(
     id: string,
@@ -53,14 +61,24 @@ export async function createMediaHandler(
     }
   }
 
-  return {
-    async storeMedia(input: StoreMediaInput): Promise<Media> {
-      const id = randomUUID();
-      const ext = mimeToExt(input.mimeType);
-      const filename = `${id}.${ext}`;
-      const path = join(mediaDir, filename);
+  async function stageImage(mimeType: string, data: Buffer): Promise<StagedMedia> {
+    const id = randomUUID();
+    const filename = `${id}.${mimeToExt(mimeType)}`;
+    const discard = () => unlinkMediaFiles([filename]);
+    try {
+      await writeFile(join(mediaDir, filename), data);
+    } catch (error) {
+      await discard();
+      throw error;
+    }
+    return { image: { id, filename, mime_type: mimeType }, discard };
+  }
 
-      await writeFile(path, Buffer.from(input.data));
+  return {
+    stageImage,
+    async storeMedia(input: StoreMediaInput): Promise<Media> {
+      const staged = await stageImage(input.mimeType, Buffer.from(input.data));
+      const { id, filename } = staged.image;
 
       const now = formatSqliteTimestamp();
 
@@ -71,7 +89,7 @@ export async function createMediaHandler(
           [id, input.noteId, input.mimeType, filename, now],
         );
       } catch (err: unknown) {
-        await unlink(path);
+        await staged.discard();
         throw err;
       }
 

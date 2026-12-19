@@ -1,8 +1,9 @@
 import { containsUrl } from "../url-detect.ts";
-import { toNoteId } from "../types.ts";
+import { SIGHT_DURATION_MS, SIGHT_LIMIT, SightConflict, toNoteId } from "../types.ts";
 import type {
   CreateNoteInput,
   KeeperDB,
+  NewMedia,
   NoteId,
   NoteResolveResult,
   NoteWithTags,
@@ -14,6 +15,9 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
   KeeperDB,
   | "createNote"
   | "getNote"
+  | "getInSight"
+  | "keepInSight"
+  | "dismissFromSight"
   | "resolveNotes"
   | "getAllNotes"
   | "updateNote"
@@ -37,11 +41,56 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
     return Promise.resolve(readNote(id));
   }
 
+  // Always called inside the same transaction as creation or replacement.
+  function keepInSight(id: NoteId, replaceId?: NoteId) {
+    const time = Date.now();
+    if (db.query("SELECT 1 FROM notes WHERE id = ? AND archived = 0 AND trashed = 0", [id]).length === 0) {
+      throw new SightConflict("Note is no longer in the inbox");
+    }
+    db.run("DELETE FROM in_sight WHERE expires_at <= ?", [time]);
+    const slots = db.query("SELECT note_id FROM in_sight");
+    if (slots.length >= SIGHT_LIMIT && !slots.some(row => row["note_id"] === id)) {
+      if (replaceId === undefined || !slots.some(row => row["note_id"] === replaceId)) {
+        throw new SightConflict("In sight is full");
+      }
+      db.run("DELETE FROM in_sight WHERE note_id = ?", [replaceId]);
+    }
+    db.run(
+      `INSERT INTO in_sight (note_id, expires_at) VALUES (?, ?)
+       ON CONFLICT(note_id) DO UPDATE SET expires_at = excluded.expires_at`,
+      [id, time + SIGHT_DURATION_MS],
+    );
+  }
+
   return {
-    createNote(input: CreateNoteInput): Promise<NoteWithTags> {
+    getInSight() {
+      const rows = db.query(
+        `SELECT n.*, s.expires_at FROM in_sight s CROSS JOIN notes n ON n.id = s.note_id
+         WHERE s.expires_at > ? ORDER BY s.expires_at DESC, s.rowid DESC`,
+        [Date.now()],
+      );
+      return Promise.resolve(rows.map(row => ({
+        ...rowToNote(row), expiresAt: ctx.rowNumber(row, "expires_at"),
+      })));
+    },
+
+    keepInSight(id, replaceId) {
+      db.transaction(() => { keepInSight(id, replaceId); });
+      return Promise.resolve();
+    },
+
+    dismissFromSight(id) {
+      db.run("DELETE FROM in_sight WHERE note_id = ?", [id]);
+      return Promise.resolve();
+    },
+
+    createNote(input: CreateNoteInput, images: NewMedia[] = []): Promise<NoteWithTags> {
       const id = toNoteId(generateId());
       const title = input.title ?? "";
-      const body = input.body;
+      const body = images.length === 0 ? input.body : [
+        input.body,
+        ...images.map(image => `![Image](media://${image.id})`),
+      ].filter(part => part !== "").join("\n\n");
       const hasLinks = containsUrl(body) ? 1 : 0;
       const timestamp = now();
       const initialTagNames = Array.from(
@@ -50,10 +99,18 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
 
       const insertNote = () => {
         db.run(
-          `INSERT INTO notes (id, title, body, has_links, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [id, title, body, hasLinks, timestamp, timestamp],
+          `INSERT INTO notes (id, title, body, has_links, pinned, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [id, title, body, hasLinks, input.pinned === true ? 1 : 0, timestamp, timestamp],
         );
+        if (input.inSight === true) keepInSight(id, input.replaceSightId);
+
+        for (const image of images) {
+          db.run(
+            "INSERT INTO media (id, note_id, mime_type, filename, created_at) VALUES (?, ?, ?, ?, ?)",
+            [image.id, id, image.mime_type, image.filename, timestamp],
+          );
+        }
 
         for (const tagName of initialTagNames) {
           const tagId = ctx.ensureTag(tagName);
@@ -65,18 +122,19 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
         syncNoteLinks(id, body);
       };
 
-      db.transaction(insertNote);
-
-      return Promise.resolve(withTags({
-        id,
-        title,
-        body,
-        has_links: hasLinks === 1,
-        pinned: false,
-        archived: false,
-        trashed: false,
-        created_at: timestamp,
-        updated_at: timestamp,
+      return Promise.resolve(db.transaction(() => {
+        insertNote();
+        return withTags({
+          id,
+          title,
+          body,
+          has_links: hasLinks === 1,
+          pinned: input.pinned === true,
+          archived: false,
+          trashed: false,
+          created_at: timestamp,
+          updated_at: timestamp,
+        });
       }));
     },
 

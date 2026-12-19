@@ -1,6 +1,7 @@
 import { Profiler, type ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { groupNotes } from '../note-groups.ts';
 import { NoteGrid } from '../NoteGrid.tsx';
 import { toNoteId, type NoteWithTags } from '../../db/types.ts';
 
@@ -47,7 +48,7 @@ function setup(size: number, overrides: Partial<ComponentProps<typeof NoteGrid>>
     addTag: vi.fn().mockResolvedValue(undefined), removeTag: vi.fn().mockResolvedValue(undefined),
   };
   const props = {
-    notes, remindersByNoteId: reminders, allTags: [], onSelect: vi.fn(), noteCommands: commands,
+    groups: groupNotes(notes), remindersByNoteId: reminders, allTags: [], onSelect: vi.fn(), noteCommands: commands,
     selectedNoteIds: new Set<ReturnType<typeof toNoteId>>(), onBulkSelect, onClearSelection,
     showLinkPreviews: false, isMobile: false, ...overrides,
   };

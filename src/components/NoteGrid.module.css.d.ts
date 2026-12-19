@@ -5,6 +5,7 @@ declare const styles: {
   readonly "item": string;
   readonly "laneProbe": string;
   readonly "selectionRectangle": string;
+  readonly "sightHeading": string;
   readonly "wrapper": string;
 };
 export = styles;

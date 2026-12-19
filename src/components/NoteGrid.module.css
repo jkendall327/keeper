@@ -61,3 +61,21 @@
   }
 
 }
+
+.sightHeading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.85rem;
+  font-weight: 500;
+  margin: 20px 0 14px;
+  color: light-dark(#5158b8, #acafff);
+}
+
+.sightHeading::after {
+  content: '';
+  flex: 1;
+  height: 2px;
+  background: var(--color-border-soft);
+  margin-left: 6px;
+}

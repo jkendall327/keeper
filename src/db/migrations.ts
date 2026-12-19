@@ -69,6 +69,11 @@ ${NOTES_FTS_UPDATE_TRIGGER_SQL}
       db.execRaw(SCHEMA_SQL);
     },
   },
+  {
+    version: 6,
+    name: "notes kept in sight",
+    up: (db) => { db.execRaw(SCHEMA_SQL); },
+  },
 ];
 
 export const CURRENT_SCHEMA_VERSION =

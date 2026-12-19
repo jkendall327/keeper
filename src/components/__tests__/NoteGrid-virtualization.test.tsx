@@ -1,5 +1,6 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { groupNotes } from '../note-groups.ts';
 import { NoteGrid } from '../NoteGrid.tsx';
 import { toNoteId, type NoteWithTags } from '../../db/types.ts';
 
@@ -35,7 +36,7 @@ function renderGrid(size: number) {
   };
   const grid = (notes: NoteWithTags[]) => (
     <NoteGrid
-      notes={notes} remindersByNoteId={new Map()} allTags={[]} onSelect={vi.fn()} noteCommands={commands}
+      groups={groupNotes(notes)} remindersByNoteId={new Map()} allTags={[]} onSelect={vi.fn()} noteCommands={commands}
       selectedNoteIds={new Set()} onBulkSelect={vi.fn()} onClearSelection={vi.fn()}
       showLinkPreviews={false} isMobile={false}
     />

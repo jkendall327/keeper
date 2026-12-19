@@ -35,6 +35,8 @@ export interface NoteTag {
   tag_id: number;
 }
 
+export type NewMedia = Pick<Media, "id" | "mime_type" | "filename">;
+
 export interface Media {
   id: string;
   note_id: NoteId;
@@ -184,7 +186,21 @@ export interface UpdateAppSettingsInput {
 
 // ── Input types ─────────────────────────────────────────────
 
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"];
+export const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
+export const SIGHT_LIMIT = 5;
+export const SIGHT_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
+
+export interface SightNote extends Note {
+  expiresAt: number;
+}
+
+export class SightConflict extends Error {}
+
 export interface CreateNoteInput {
+  pinned?: boolean;
+  inSight?: boolean;
+  replaceSightId?: NoteId;
   title?: string;
   body: string;
   initialTagNames?: string[];
@@ -213,9 +229,12 @@ export interface SetReminderInput {
 
 export interface KeeperDB {
   // Notes CRUD
-  createNote(input: CreateNoteInput): Promise<NoteWithTags>;
+  createNote(input: CreateNoteInput, images?: NewMedia[]): Promise<NoteWithTags>;
   getNote(id: NoteId): Promise<NoteWithTags | null>;
   resolveNotes(ids: NoteId[]): Promise<NoteResolveResult[]>;
+  getInSight(): Promise<SightNote[]>;
+  keepInSight(id: NoteId, replaceId?: NoteId): Promise<void>;
+  dismissFromSight(id: NoteId): Promise<void>;
   getAllNotes(): Promise<NoteWithTags[]>;
   updateNote(input: UpdateNoteInput): Promise<NoteWithTags>;
   deleteNote(id: NoteId): Promise<void>;

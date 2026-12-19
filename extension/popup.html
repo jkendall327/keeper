@@ -60,6 +60,13 @@
       border-top: 0;
       padding-top: 0;
     }
+    .options {
+      display: flex;
+      gap: 12px;
+      margin-top: 10px;
+      font-size: 12px;
+    }
+    .options input { width: auto; vertical-align: middle; margin: 0 3px 0 0; }
     .quick-note button {
       width: 100%;
     }
@@ -130,6 +137,10 @@
       autofocus
     ></textarea>
     <p id="quickNoteHint" class="hint">Ctrl/Cmd+Enter to send · Enter for a new line</p>
+    <div class="options">
+      <label><input type="checkbox" id="pinNote"> Pin</label>
+      <label><input type="checkbox" id="keepInSight"> Keep in sight for 3 days</label>
+    </div>
     <button
       id="sendQuickNote"
       type="button"

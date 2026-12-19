@@ -2,6 +2,8 @@ const DEFAULT_SERVER_URL = "http://localhost:3001";
 const INVALID_SERVER_URL_ERROR = "Use http://localhost:<port>, for example http://localhost:3001.";
 
 const quickNoteInput = document.getElementById("quickNote");
+const pinNote = document.getElementById("pinNote");
+const keepInSight = document.getElementById("keepInSight");
 const sendQuickNoteBtn = document.getElementById("sendQuickNote");
 const serverUrlInput = document.getElementById("serverUrl");
 const saveBtn = document.getElementById("save");
@@ -51,7 +53,7 @@ function saveRightwardTabs(includeCurrent) {
 
 function saveQuickNote(body) {
   return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ type: "save-quick-note", body }, (response) => {
+    chrome.runtime.sendMessage({ type: "save-quick-note", body, pinned: pinNote.checked, inSight: keepInSight.checked }, (response) => {
       resolve(response ?? { ok: false, error: chrome.runtime.lastError?.message || "No response" });
     });
   });
@@ -63,6 +65,8 @@ function setTabActionBusy(busy) {
 }
 
 function setQuickNoteBusy(busy) {
+  pinNote.disabled = busy;
+  keepInSight.disabled = busy;
   quickNoteInput.disabled = busy;
   sendQuickNoteBtn.disabled = busy;
 }
@@ -105,6 +109,9 @@ function renderErrors(errors) {
   });
   errorsEl.appendChild(clearBtn);
 }
+
+// Opening the popup also picks up tag edits without waiting for the next alarm.
+chrome.runtime.sendMessage({ type: "refresh-tags" }, () => { void chrome.runtime.lastError; });
 
 // Load saved URL and recent errors
 chrome.storage.sync.get({ serverUrl: DEFAULT_SERVER_URL }, (result) => {
@@ -184,6 +191,8 @@ async function handleSaveQuickNote() {
     const result = await saveQuickNote(body);
     if (result.ok) {
       quickNoteInput.value = "";
+      pinNote.checked = false;
+      keepInSight.checked = false;
       showStatus("Sent note to Keeper", true);
       shouldRefocus = true;
     } else {

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { access } from "node:fs/promises";
+import { access, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, expect, afterEach } from "vitest";
 import { createFileBackedTestApp, createTestApp, multipartBody, type TestApp } from "./test-app.ts";
@@ -336,6 +336,33 @@ describe("Fastify API routes", () => {
     expect(note.tags.map((tag) => tag.name)).toEqual(["read later", "web"]);
     const archived = parseJson(await app.inject({ method: "GET", url: "/api/views/archived" })) as NoteDto[];
     expect(archived).toEqual([]);
+  });
+
+  it("cleans up uploaded images on a sight conflict and commits them with a replacement", async () => {
+    current = await createFileBackedTestApp();
+    const { app, db, mediaDir } = current;
+    if (mediaDir === undefined) throw new Error("Missing media dir");
+    const replace = await db.createNote({ body: "old", inSight: true });
+    for (let i = 0; i < 4; i++) await db.createNote({ body: String(i), inSight: true });
+    const upload = (replaceSightId?: string) => {
+      const form = multipartBody(
+        { note: JSON.stringify({ body: "", inSight: true, replaceSightId }) },
+        { field: "image", filename: "photo.png", contentType: "image/png", content: "picture" },
+      );
+      return app.inject({ method: "POST", url: "/api/notes", payload: form.body, headers: { "content-type": form.contentType } });
+    };
+    expect((await upload()).statusCode).toBe(409);
+    expect(await readdir(mediaDir)).toEqual([]);
+    expect(await db.getAllNotes()).toHaveLength(5);
+    expect((await upload(replace.id)).statusCode).toBe(200);
+    const [note] = await db.getInSight();
+    if (note === undefined) throw new Error("Missing image note");
+    const [image] = await db.getMediaForNote(note.id);
+    if (image === undefined) throw new Error("Missing attachment");
+    expect(await readdir(mediaDir)).toEqual([image.filename]);
+    expect(note.body).toBe(`![Image](media://${image.id})`);
+    await db.dismissFromSight(note.id);
+    expect((await app.inject({ method: "GET", url: `/api/media/${image.id}` })).body).toBe("picture");
   });
 
   it("uploads, serves, lists, and deletes media", async () => {

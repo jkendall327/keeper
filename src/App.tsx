@@ -23,6 +23,7 @@ import { useSidebarSwipe } from './hooks/useSidebarSwipe.ts';
 import { useIsMobile } from './hooks/useIsMobile.ts';
 import { useKeeperRouteState } from './hooks/useKeeperRouteState.ts';
 import { useWebShareTarget } from './hooks/useWebShareTarget.ts';
+import { NewTab, SightProvider } from './components/InSight.tsx';
 import { AppHeader } from './components/AppHeader.tsx';
 import { LoadingIndicator } from './components/LoadingIndicator.tsx';
 import { AppLayout } from './components/app/AppLayout.tsx';
@@ -47,7 +48,7 @@ const EMPTY_REMINDER_MAP = new Map<NoteId, Reminder>();
 
 function KeeperApp() {
   const ready = useKeeperStartup();
-  return ready ? <KeeperContent /> : <LoadingIndicator />;
+  return ready ? <SightProvider><KeeperContent /></SightProvider> : <LoadingIndicator />;
 }
 
 function KeeperContent() {
@@ -225,6 +226,7 @@ const indexRoute = createRoute({
   component: () => <Navigate to="/inbox" replace search={{}} />,
 });
 
+const newTabRoute = createRoute({ getParentRoute: () => rootRoute, path: 'new-tab', component: NewTab });
 const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: 'inbox', component: KeeperApp });
 const untaggedRoute = createRoute({ getParentRoute: () => rootRoute, path: 'untagged', component: KeeperApp });
 const archiveRoute = createRoute({ getParentRoute: () => rootRoute, path: 'archive', component: KeeperApp });
@@ -248,6 +250,7 @@ const chatRoute = createRoute({ getParentRoute: () => rootRoute, path: 'chat', c
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  newTabRoute,
   inboxRoute,
   untaggedRoute,
   archiveRoute,

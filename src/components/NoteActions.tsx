@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { NoteWithTags } from '../db/types.ts';
+import { SightButton } from './InSight.tsx';
 import { Icon } from './Icon.tsx';
 import type { NoteCommands } from './note-commands.ts';
 
@@ -102,6 +103,7 @@ export function NoteActions({
       >
         <Icon name="delete" />
       </button>
+      {!note.trashed && !note.archived && <SightButton id={note.id} className={buttonClassName} />}
       {includePin && (
         <button
           className={buttonClassName}

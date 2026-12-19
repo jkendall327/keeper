@@ -2,6 +2,8 @@ import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNoteGridSelection } from '../hooks/useNoteGridSelection.ts';
 import { toNoteId, type NoteId, type NoteWithTags, type Reminder, type Tag } from '../db/types.ts';
+import { Icon } from './Icon.tsx';
+import type { NoteGroups } from './note-groups.ts';
 import { NoteCard } from './NoteCard.tsx';
 import { NoteMasonryGroup, type FindNotesInBounds } from './NoteMasonryGroup.tsx';
 import { useElementWidth } from '../hooks/useObservedLayout.ts';
@@ -9,7 +11,7 @@ import type { NoteCommands } from './note-commands.ts';
 import styles from './NoteGrid.module.css';
 
 interface NoteGridProps {
-  notes: NoteWithTags[];
+  groups: NoteGroups;
   remindersByNoteId: ReadonlyMap<NoteId, Reminder>;
   allTags: Tag[];
   searchQuery?: string;
@@ -23,13 +25,12 @@ interface NoteGridProps {
   showLinkPreviews: boolean;
   isMobile: boolean;
   isTrashView?: boolean;
-  preserveOrder?: boolean;
   topContent?: ReactNode;
 }
 
 export const NoteGrid = memo(function NoteGrid({
-  notes, remindersByNoteId, allTags, onSelect, noteCommands, selectedNoteIds, onBulkSelect, onClearSelection,
-  showLinkPreviews, isMobile, isTrashView, preserveOrder = false, topContent, searchQuery = '', substringSearch = false, onTagSelect,
+  groups, remindersByNoteId, allTags, onSelect, noteCommands, selectedNoteIds, onBulkSelect, onClearSelection,
+  showLinkPreviews, isMobile, isTrashView, topContent, searchQuery = '', substringSearch = false, onTagSelect,
 }: NoteGridProps) {
   const layoutReadersRef = useRef(new Map<string, FindNotesInBounds>());
   const findNotesInBounds: FindNotesInBounds = (bounds) =>
@@ -56,10 +57,7 @@ export const NoteGrid = memo(function NoteGrid({
 
   const lastClickedRef = useRef<NoteId | null>(null);
 
-  const pinnedNotes = preserveOrder ? [] : notes.filter((note) => note.pinned && !note.archived);
-  const regularNotes = preserveOrder ? notes : notes.filter((note) => !note.pinned && !note.archived);
-  const archivedNotes = preserveOrder ? [] : notes.filter((note) => note.archived);
-  const flatNotes = preserveOrder ? notes : [...pinnedNotes, ...regularNotes, ...archivedNotes];
+  const { pinned, inSight, regular, archived, ordered: flatNotes } = groups;
   // Read the order through a ref so click handlers, and therefore every card,
   // stay unchanged when a note is added or refreshed.
   const flatNotesRef = useRef(flatNotes);
@@ -181,15 +179,23 @@ export const NoteGrid = memo(function NoteGrid({
       <div className={styles.content}>
         <div ref={setLaneProbe} className={styles.laneProbe} aria-hidden="true" />
         {topContent}
-        {pinnedNotes.length > 0 && renderGroup('pinned', pinnedNotes)}
-        {pinnedNotes.length > 0 && regularNotes.length > 0 && (
+        {pinned.length > 0 && renderGroup('pinned', pinned)}
+        {inSight.length > 0 && (
+          <section aria-labelledby="in-sight-heading">
+            <h2 id="in-sight-heading" className={styles.sightHeading}>
+              <Icon name="visibility" size={18} /> In sight
+            </h2>
+            {renderGroup('in-sight', inSight)}
+          </section>
+        )}
+        {(pinned.length > 0 || inSight.length > 0) && regular.length > 0 && (
           <div className={styles.divider} />
         )}
-        {regularNotes.length > 0 && renderGroup('regular', regularNotes)}
-        {(pinnedNotes.length > 0 || regularNotes.length > 0) && archivedNotes.length > 0 && (
+        {regular.length > 0 && renderGroup('regular', regular)}
+        {(pinned.length > 0 || inSight.length > 0 || regular.length > 0) && archived.length > 0 && (
           <div className={styles.divider} />
         )}
-        {archivedNotes.length > 0 && renderGroup('archived', archivedNotes)}
+        {archived.length > 0 && renderGroup('archived', archived)}
       </div>
       {createPortal(
         <div ref={rectangleRef} className={styles.selectionRectangle} hidden aria-hidden="true" />,
@@ -203,7 +209,7 @@ function noteGridPropsEqual(previous: NoteGridProps, next: NoteGridProps) {
   return previous.substringSearch === next.substringSearch &&
     previous.searchQuery === next.searchQuery &&
     previous.onTagSelect === next.onTagSelect &&
-    previous.notes === next.notes &&
+    previous.groups === next.groups &&
     previous.remindersByNoteId === next.remindersByNoteId &&
     previous.allTags === next.allTags &&
     previous.onSelect === next.onSelect &&
@@ -212,7 +218,6 @@ function noteGridPropsEqual(previous: NoteGridProps, next: NoteGridProps) {
     previous.showLinkPreviews === next.showLinkPreviews &&
     previous.isMobile === next.isMobile &&
     previous.isTrashView === next.isTrashView &&
-    previous.preserveOrder === next.preserveOrder &&
     previous.topContent === next.topContent &&
     setsEqual(previous.selectedNoteIds, next.selectedNoteIds);
 }

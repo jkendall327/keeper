@@ -7,8 +7,8 @@ import type {
   UpdateAppSettingsInput,
   UpdateNoteInput,
 } from "../src/db/types.ts";
-import { normalizePopularTagSuggestionLimit, toNoteId, toNoteIds } from "../src/db/types.ts";
-import { bufferToArrayBuffer, type MediaHandler } from "./media-handler.ts";
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, SightConflict, normalizePopularTagSuggestionLimit, toNoteId, toNoteIds } from "../src/db/types.ts";
+import { bufferToArrayBuffer, type MediaHandler, type StagedMedia } from "./media-handler.ts";
 import { truncateExtensionTitle } from "../src/utils/extension-title.ts";
 import { createEventBroadcaster } from "./events.ts";
 import { createLinkMetadataQueue } from "./link-preview-queue.ts";
@@ -58,14 +58,52 @@ export function registerRoutes(
 
   // ── Notes ──────────────────────────────────
 
-  app.post<{ Body: CreateNoteInput }>("/api/notes", async (req) => {
-    const input = { ...req.body };
+  app.post<{ Body: CreateNoteInput }>("/api/notes", async (req, reply) => {
+    const staged: StagedMedia[] = [];
     const isExtensionNote = req.headers["x-keeper-source"] === "extension";
-    if (isExtensionNote && input.title !== undefined) {
-      const settings = await db.getAppSettings();
-      input.title = truncateExtensionTitle(input.title, settings.extensionTitleMaxLength);
+    let note;
+    try {
+      let input = { ...req.body };
+      if (req.isMultipart()) {
+        let fields: string | undefined;
+        let size = 0;
+        for await (const part of req.parts({ limits: { fileSize: MAX_IMAGE_BYTES } })) {
+          if (part.type === "field") {
+            if (part.fieldname === "note" && typeof part.value === "string") fields = part.value;
+            continue;
+          }
+          const data = await part.toBuffer();
+          size += data.length;
+          if (size > MAX_IMAGE_BYTES || part.file.truncated) {
+            return await reply.code(413).send({ error: "Images exceed 50 MB" });
+          }
+          if (part.fieldname !== "image" || !IMAGE_TYPES.includes(part.mimetype) || data.length === 0) {
+            return await reply.code(400).send({ error: "Invalid image" });
+          }
+          staged.push(await media.stageImage(part.mimetype, data));
+        }
+        if (fields === undefined || staged.length === 0) {
+          return await reply.code(400).send({ error: "Missing note or image" });
+        }
+        try {
+          input = JSON.parse(fields) as CreateNoteInput;
+          if (typeof input.body !== "string") return await reply.code(400).send({ error: "Invalid note" });
+        } catch {
+          return await reply.code(400).send({ error: "Invalid note" });
+        }
+      }
+      if (isExtensionNote && input.title !== undefined) {
+        const settings = await db.getAppSettings();
+        input.title = truncateExtensionTitle(input.title, settings.extensionTitleMaxLength);
+      }
+      note = await db.createNote(input, staged.map(file => file.image));
+    } catch (error) {
+      if (error instanceof SightConflict) return await reply.code(409).send({ error: error.message });
+      throw error;
+    } finally {
+      // Slot conflicts, invalid later files and failed writes must leave no attachments behind.
+      if (note === undefined) await Promise.all(staged.map(file => file.discard()));
     }
-    const note = await db.createNote(input);
     const sourceId = req.headers["x-keeper-source-id"];
     broadcast(
       isExtensionNote ? "extension-note-created" : "refresh",
@@ -73,6 +111,29 @@ export function registerRoutes(
     );
     void linkMetadataQueue.enqueueFromBody(note.body);
     return note;
+  });
+
+  app.get("/api/in-sight", () => db.getInSight());
+
+  app.put<{ Params: { id: string }; Body: { replaceId?: string } | undefined }>(
+    "/api/in-sight/:id",
+    async (req, reply) => {
+      const replaceId = req.body?.replaceId;
+      try {
+        await db.keepInSight(toNoteId(req.params.id), replaceId === undefined ? undefined : toNoteId(replaceId));
+      } catch (error) {
+        if (error instanceof SightConflict) return reply.code(409).send({ error: error.message });
+        throw error;
+      }
+      broadcast("sight-changed");
+      return { ok: true };
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>("/api/in-sight/:id", async (req) => {
+    await db.dismissFromSight(toNoteId(req.params.id));
+    broadcast("sight-changed");
+    return { ok: true };
   });
 
   app.get("/api/notes", async () => {

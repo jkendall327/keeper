@@ -44,6 +44,14 @@ export async function createTestApp(): Promise<TestApp> {
   });
 
   const media: MediaHandler = {
+    stageImage(mimeType, buffer) {
+      const id = crypto.randomUUID();
+      buffers.set(id, { buffer, mimeType });
+      return Promise.resolve({
+        image: { id, filename: `${id}.bin`, mime_type: mimeType },
+        discard: () => { buffers.delete(id); return Promise.resolve(); },
+      });
+    },
     storeMedia(input: StoreMediaInput): Promise<Media> {
       const id = `media-${String(++mediaCounter)}`;
       const filename = `${id}.bin`;

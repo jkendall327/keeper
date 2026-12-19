@@ -458,6 +458,11 @@ describe('Streaming', () => {
 
 function localKeeperClient(db: KeeperDB): KeeperClient {
   return {
+    sight: {
+      list: () => db.getInSight(),
+      keep: (id, replaceId) => db.keepInSight(id, replaceId),
+      dismiss: (id) => db.dismissFromSight(id),
+    },
     notes: {
       create: (input) => db.createNote(input),
       list: () => db.getAllNotes(),

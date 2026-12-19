@@ -7,16 +7,9 @@ const popupHtml = readFileSync(resolve(process.cwd(), 'extension/popup.html'), '
 const popupScript = readFileSync(resolve(process.cwd(), 'extension/popup.js'), 'utf8');
 
 function renderPopupElements() {
-  document.body.innerHTML = `
-    <textarea id="quickNote"></textarea>
-    <button id="sendQuickNote" type="button"></button>
-    <input id="serverUrl">
-    <button id="save" type="button"></button>
-    <button id="saveRightInclusive" type="button"></button>
-    <button id="saveRightExclusive" type="button"></button>
-    <div id="status"></div>
-    <div id="errors"></div>
-  `;
+  const popup = new DOMParser().parseFromString(popupHtml, 'text/html');
+  popup.querySelector('script')?.remove();
+  document.body.innerHTML = popup.body.innerHTML;
 }
 
 describe('extension quick note popup', () => {
@@ -64,6 +57,8 @@ describe('extension quick note popup', () => {
       window,
     });
 
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'refresh-tags' }, expect.any(Function));
+    sendMessage.mockClear();
     const quickNote = document.querySelector<HTMLTextAreaElement>('#quickNote');
     expect(quickNote).not.toBeNull();
     if (quickNote === null) return;
@@ -88,7 +83,7 @@ describe('extension quick note popup', () => {
 
     await vi.waitFor(() => {
       expect(sendMessage).toHaveBeenCalledWith(
-        { type: 'save-quick-note', body: 'A multiline note' },
+        { type: 'save-quick-note', body: 'A multiline note', pinned: false, inSight: false },
         expect.any(Function),
       );
       expect(quickNote.value).toBe('');
@@ -96,6 +91,10 @@ describe('extension quick note popup', () => {
     });
 
     sendMessage.mockClear();
+    const pin = document.querySelector<HTMLInputElement>('#pinNote');
+    const sight = document.querySelector<HTMLInputElement>('#keepInSight');
+    pin?.click();
+    sight?.click();
     quickNote.value = 'Mac shortcut';
     quickNote.dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Enter',
@@ -106,9 +105,11 @@ describe('extension quick note popup', () => {
 
     await vi.waitFor(() => {
       expect(sendMessage).toHaveBeenCalledWith(
-        { type: 'save-quick-note', body: 'Mac shortcut' },
+        { type: 'save-quick-note', body: 'Mac shortcut', pinned: true, inSight: true },
         expect.any(Function),
       );
+      expect(pin).not.toBeChecked();
+      expect(sight).not.toBeChecked();
     });
   });
 });

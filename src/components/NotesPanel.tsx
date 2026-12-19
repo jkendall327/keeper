@@ -1,9 +1,11 @@
-import { useCallback, useMemo, useRef, type RefObject } from 'react';
+import { useCallback, useContext, useMemo, useRef, type RefObject } from 'react';
 import { useQuickCaptureShortcut, useSearchFocusShortcut } from '../hooks/useAppShortcuts.ts';
 import { useKeeperRouteState } from '../hooks/useKeeperRouteState.ts';
 import { useNoteCommands } from '../hooks/useNoteCommands.ts';
 import { useNoteMutations, useTags } from '../hooks/useKeeperQuery.ts';
 import { Icon } from './Icon.tsx';
+import { SightContext } from '../hooks/useSight.ts';
+import { groupNotes } from './note-groups.ts';
 import { NoteGrid } from './NoteGrid.tsx';
 import { NoteModalHost, type NoteModalHostHandle } from './NoteModalHost.tsx';
 import { QuickAdd } from './QuickAdd.tsx';
@@ -92,11 +94,9 @@ export function NotesPanel({
     navigateToFilter({ type: 'tag', tagId: tag.id, tagName: tag.name }, true);
   };
   const preserveOrder = activeFilter.type === 'duplicates' || isRemindersView;
-  const orderedNotes = preserveOrder ? displayedNotes : [
-    ...displayedNotes.filter((note) => note.pinned && !note.archived),
-    ...displayedNotes.filter((note) => !note.pinned && !note.archived),
-    ...displayedNotes.filter((note) => note.archived),
-  ];
+  const sight = useContext(SightContext);
+  const inbox = activeFilter.type === 'all' && searchQuery.trim() === '';
+  const groups = groupNotes(displayedNotes, preserveOrder, inbox ? sight?.notes : undefined);
 
   const topContent = useMemo(() => (
     <>
@@ -125,7 +125,7 @@ export function NotesPanel({
   return (
     <>
       <NoteGrid
-        notes={displayedNotes}
+        groups={groups}
         searchQuery={searchQuery}
         substringSearch={isRemindersView}
         onTagSelect={handleTagSelect}
@@ -139,7 +139,6 @@ export function NotesPanel({
         showLinkPreviews={linkPreviewDisplayEnabled}
         isMobile={isMobile}
         isTrashView={isTrashView}
-        preserveOrder={activeFilter.type === 'duplicates' || isRemindersView}
         topContent={topContent}
       />
       {displayedNotes.length === 0 && searchQuery.trim() === '' && activeFilter.type === 'all' && (
@@ -158,7 +157,7 @@ export function NotesPanel({
       )}
       <NoteModalHost
         ref={noteModalRef}
-        displayedNotes={orderedNotes}
+        displayedNotes={groups.ordered}
         remindersByNoteId={remindersByNoteId}
         allTags={allTags}
         noteCommands={noteCommands}

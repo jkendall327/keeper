@@ -34,6 +34,7 @@ const EMPTY_NOTES: NoteWithTags[] = [];
 
 export const keeperKeys = {
   notes: ['notes'] as const,
+  sight: ['notes', 'sight'] as const,
   inbox: ['notes', 'inbox'] as const,
   note: (id: NoteId) => ['notes', 'detail', id] as const,
   view: (name: string) => ['notes', 'view', name] as const,
@@ -275,6 +276,9 @@ export function useExtensionEvents() {
     const events = new EventSource(`/api/events?sourceId=${eventSourceId}`);
     events.addEventListener('open', invalidateReminders);
     events.addEventListener('refresh', invalidateExternalData);
+    events.addEventListener('sight-changed', () => {
+      void queryClient.invalidateQueries({ queryKey: keeperKeys.sight });
+    });
     events.addEventListener('reminders-due', invalidateReminders);
     events.addEventListener('reminders-changed', invalidateReminders);
     events.addEventListener('extension-note-created', () => {
@@ -287,8 +291,7 @@ export function useExtensionEvents() {
   return extensionNoteCreatedCount;
 }
 
-// A new note is the newest unpinned note, so the inbox only needs it inserted
-// after the pinned notes; fetching the whole inbox again would redraw every card.
+// Insert at the start of the matching pin group without refetching the whole inbox.
 async function insertCreatedNoteIntoInbox(queryClient: QueryClient, note: NoteWithTags) {
   const inbox = queryClient.getQueryState(keeperKeys.inbox);
   const needsRefresh = inbox?.isInvalidated === true || inbox?.fetchStatus === 'fetching';
@@ -296,7 +299,7 @@ async function insertCreatedNoteIntoInbox(queryClient: QueryClient, note: NoteWi
   await queryClient.cancelQueries({ queryKey: keeperKeys.inbox, exact: true });
   queryClient.setQueryData<NoteWithTags[]>(keeperKeys.inbox, (notes) => {
     if (notes === undefined || notes.some((existing) => existing.id === note.id)) return notes;
-    const firstUnpinned = notes.findIndex((existing) => !existing.pinned);
+    const firstUnpinned = note.pinned ? 0 : notes.findIndex((existing) => !existing.pinned);
     const index = firstUnpinned === -1 ? notes.length : firstUnpinned;
     return [...notes.slice(0, index), note, ...notes.slice(index)];
   });

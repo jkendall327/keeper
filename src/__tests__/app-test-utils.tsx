@@ -64,7 +64,8 @@ export async function renderApp(route = '/inbox') {
       </KeeperServicesProvider>,
     );
   });
-  await screen.findByRole('complementary', { name: 'Sidebar' });
+  if (route === '/new-tab') await screen.findByRole('heading', { name: 'In sight' });
+  else await screen.findByRole('complementary', { name: 'Sidebar' });
 }
 
 export function getTestApiFetch(): typeof fetch {

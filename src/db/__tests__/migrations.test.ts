@@ -22,6 +22,34 @@ function triggerSql(db: ReturnType<typeof createTestDb>, triggerName: string): s
 }
 
 describe("database migrations", () => {
+  it("extends only live v6 timers and still removes untimed items on archive or deletion", () => {
+    const db = createTestDb();
+    migrate(db);
+    db.execRaw(`
+      DROP TABLE in_sight;
+      CREATE TABLE in_sight (
+        note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+        expires_at INTEGER NOT NULL
+      );
+      INSERT INTO notes (id, body) VALUES ('live', 'A'), ('expired', 'B');
+      PRAGMA user_version = 6;
+    `);
+    const day = 86_400_000;
+    const now = Date.now();
+    db.run("INSERT INTO in_sight VALUES ('live', ?), ('expired', ?)", [now + day, now - day]);
+    migrate(db);
+    migrate(db);
+    expect(db.query("SELECT * FROM in_sight")).toEqual([{ note_id: "live", expires_at: now + 5 * day }]);
+    db.execRaw(`
+      UPDATE in_sight SET expires_at = NULL;
+      INSERT INTO in_sight VALUES ('expired', NULL);
+      UPDATE notes SET archived = 1 WHERE id = 'live';
+      DELETE FROM notes WHERE id = 'expired';
+    `);
+    expect(db.query("SELECT * FROM in_sight")).toEqual([]);
+    expect(db.query("PRAGMA foreign_key_check")).toEqual([]);
+  });
+
   it("bootstraps a fresh database to the current schema version", () => {
     const db = createTestDb();
 

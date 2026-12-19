@@ -250,7 +250,7 @@ function localKeeperClient(db: KeeperDB): KeeperClient {
   return {
     sight: {
       list: () => db.getInSight(),
-      keep: (id, replaceId) => db.keepInSight(id, replaceId),
+      keep: (id, replaceId, autoExpire) => db.keepInSight(id, replaceId, autoExpire),
       dismiss: (id) => db.dismissFromSight(id),
     },
     notes: {

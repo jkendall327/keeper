@@ -42,7 +42,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
   }
 
   // Always called inside the same transaction as creation or replacement.
-  function keepInSight(id: NoteId, replaceId?: NoteId) {
+  function keepInSight(id: NoteId, replaceId?: NoteId, autoExpire?: boolean) {
     const time = Date.now();
     if (db.query("SELECT 1 FROM notes WHERE id = ? AND archived = 0 AND trashed = 0", [id]).length === 0) {
       throw new SightConflict("Note is no longer in the inbox");
@@ -55,27 +55,26 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       }
       db.run("DELETE FROM in_sight WHERE note_id = ?", [replaceId]);
     }
-    db.run(
-      `INSERT INTO in_sight (note_id, expires_at) VALUES (?, ?)
-       ON CONFLICT(note_id) DO UPDATE SET expires_at = excluded.expires_at`,
-      [id, time + SIGHT_DURATION_MS],
-    );
+    const timed = autoExpire ?? ctx.getAppSettingsSync().sightAutoExpire;
+    // A new rowid keeps renewals first regardless of whether they have a deadline.
+    db.run("INSERT OR REPLACE INTO in_sight (note_id, expires_at) VALUES (?, ?)",
+      [id, timed ? time + SIGHT_DURATION_MS : null]);
   }
 
   return {
     getInSight() {
       const rows = db.query(
         `SELECT n.*, s.expires_at FROM in_sight s CROSS JOIN notes n ON n.id = s.note_id
-         WHERE s.expires_at > ? ORDER BY s.expires_at DESC, s.rowid DESC`,
+         WHERE s.expires_at IS NULL OR s.expires_at > ? ORDER BY s.rowid DESC`,
         [Date.now()],
       );
       return Promise.resolve(rows.map(row => ({
-        ...rowToNote(row), expiresAt: ctx.rowNumber(row, "expires_at"),
+        ...rowToNote(row), expiresAt: row["expires_at"] === null ? null : ctx.rowNumber(row, "expires_at"),
       })));
     },
 
-    keepInSight(id, replaceId) {
-      db.transaction(() => { keepInSight(id, replaceId); });
+    keepInSight(id, replaceId, autoExpire) {
+      db.transaction(() => { keepInSight(id, replaceId, autoExpire); });
       return Promise.resolve();
     },
 

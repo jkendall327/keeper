@@ -38,7 +38,7 @@ interface SearchRequestOptions extends RequestOptions {
 export interface KeeperClient {
   sight: {
     list(options?: RequestOptions): Promise<SightNote[]>;
-    keep(id: NoteId, replaceId?: NoteId): Promise<void>;
+    keep(id: NoteId, replaceId?: NoteId, autoExpire?: boolean): Promise<void>;
     dismiss(id: NoteId): Promise<void>;
   };
   notes: {
@@ -149,7 +149,7 @@ export function createHttpClient(fetchFn: FetchFn = (...args) => globalThis.fetc
   return {
     sight: {
       list: (options) => fetchJson<SightNote[]>(fetchFn, '/api/in-sight', withSignal(options)),
-      keep: (id, replaceId) => fetchVoid(fetchFn, `/api/in-sight/${id}`, jsonOpts('PUT', { replaceId })),
+      keep: (id, replaceId, autoExpire) => fetchVoid(fetchFn, `/api/in-sight/${id}`, jsonOpts('PUT', { replaceId, autoExpire })),
       dismiss: (id) => fetchVoid(fetchFn, `/api/in-sight/${id}`, { method: 'DELETE' }),
     },
     notes: {

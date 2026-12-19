@@ -54,7 +54,7 @@ export function SightButton({ id, className }: { id: NoteId; className: string |
   const sight = useContext(SightContext);
   if (sight === null) return null;
   const active = sight.notes.some(note => note.id === id);
-  const label = active ? 'Remove from sight' : 'Keep in sight for 3 days';
+  const label = active ? 'Remove from sight' : 'Keep in sight';
   return (
     <button
       type="button" className={className} disabled={!sight.ready || sight.busy}
@@ -74,6 +74,44 @@ function remaining(ms: number) {
   if (minutes <= 60) return `${String(minutes)}m`;
   if (minutes <= 1440) return `${String(Math.ceil(minutes / 60))}h`;
   return `${String(Math.ceil(minutes / 1440))}d`;
+}
+
+export function SightExpiry({ id, compact = false }: { id: NoteId; compact?: boolean }) {
+  const sight = useContext(SightContext);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const note = sight?.notes.find(item => item.id === id);
+  if (sight === null || note === undefined) return null;
+  const { expiresAt } = note;
+  const summary = expiresAt === null ? 'No expiry' : remaining(expiresAt - sight.now);
+  const detail = expiresAt === null
+    ? 'In sight until you remove it.'
+    : `Leaves In sight on ${new Date(expiresAt).toLocaleString()}.`;
+  function setExpiry(autoExpire: boolean) {
+    dialog.current?.close();
+    sight?.apply({ action: 'keep', id, autoExpire });
+  }
+  return (
+    <>
+      <button type="button" className={compact ? styles.renew : styles.editorExpiry}
+        disabled={sight.busy} aria-label="Change In sight expiry" aria-haspopup="dialog"
+        title={detail} onClick={() => { dialog.current?.showModal(); }}>
+        <Icon name="update" size={17} />
+        {compact ? summary : `In sight · ${summary}`}
+      </button>
+      <dialog ref={dialog} className={styles.dialog} aria-label="In sight expiry"
+        onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
+        <h2>In sight</h2>
+        <p>{detail}</p>
+        <button type="button" onClick={() => { setExpiry(true); }}>
+          {expiresAt === null ? 'Expire in 7 days' : 'Renew for 7 days'}
+        </button>
+        {expiresAt !== null && (
+          <button type="button" onClick={() => { setExpiry(false); }}>Keep until removed</button>
+        )}
+        <button type="button" onClick={() => { dialog.current?.close(); }}>Cancel</button>
+      </dialog>
+    </>
+  );
 }
 
 function embeddedImage(body: string) {
@@ -136,7 +174,7 @@ function SightPage() {
   }, []);
 
   if (sight === null) return null;
-  const { notes, busy, ready, apply, now } = sight;
+  const { notes, busy, ready, apply } = sight;
   const canSave = ready && !busy && (body.trim() !== '' || draft.images.length > 0);
   return (
     <main className={styles.page} data-dragging={dragging}
@@ -163,19 +201,12 @@ function SightPage() {
           <span className={styles.count}>{notes.length} / {SIGHT_LIMIT}</span>
           <a href="/inbox">Open Keeper <Icon name="north_east" size={16} /></a>
         </header>
-        {ready && notes.length === 0 && <p className={styles.empty}>Keep up to five notes here for three days each.</p>}
+        {ready && notes.length === 0 && <p className={styles.empty}>Keep up to five notes here.</p>}
         <ul className={styles.list}>
           {notes.map(note => (
             <li key={note.id}>
               <SightContent note={note} />
-              <button
-                className={styles.renew} disabled={busy} aria-label="Renew for 3 days"
-                title={`Renew for 3 days · Expires ${new Date(note.expiresAt).toLocaleString()}`}
-                onClick={() => { apply({ action: 'keep', id: note.id }); }}
-              >
-                <Icon name="update" size={17} />
-                {remaining(note.expiresAt - now)}
-              </button>
+              <SightExpiry id={note.id} compact />
               <button disabled={busy} title="Remove from sight" aria-label="Remove from sight"
                 onClick={() => { apply({ action: 'dismiss', id: note.id }); }}>
                 <Icon name="close" size={20} />
@@ -198,7 +229,7 @@ function SightPage() {
             onClick={() => { setPinned(!pinned); }}>
             <Icon name="push_pin" size={20} className={pinned ? styles.active : ''} />
           </button>
-          <button type="submit" disabled={!canSave} title="Keep in sight for 3 days" aria-label="Keep in sight for 3 days">
+          <button type="submit" disabled={!canSave} title="Keep in sight" aria-label="Keep in sight">
             <Icon name="arrow_upward" size={20} />
           </button>
         </form>

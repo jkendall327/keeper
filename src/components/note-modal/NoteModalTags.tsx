@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import type { ChangeEvent, KeyboardEvent, RefObject } from 'react';
 import { tagDisplayIcon, type NoteWithTags, type Reminder, type Tag } from '../../db/types.ts';
 import { Icon } from '../Icon.tsx';
+import { SightExpiry } from '../InSight.tsx';
 import { NoteActions } from '../NoteActions.tsx';
 import type { NoteCommands } from '../note-commands.ts';
 import styles from './NoteModalTags.module.css';
@@ -123,6 +124,7 @@ export function NoteModalTags({
       {isTrashView !== true && (
         <ReminderEditor noteId={note.id} reminder={reminder} />
       )}
+      <SightExpiry id={note.id} />
       <NoteActions
         note={note}
         className={styles.noteActions}

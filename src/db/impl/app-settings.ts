@@ -35,6 +35,7 @@ export function createAppSettingsMethods(ctx: KeeperDBContext): Pick<
       const popularTagSuggestionLimit = input.popularTagSuggestionLimit === undefined
         ? current.popularTagSuggestionLimit
         : normalizePopularTagSuggestionLimit(input.popularTagSuggestionLimit);
+      const sightAutoExpire = input.sightAutoExpire ?? current.sightAutoExpire;
       const quickAddAutofocusEnabled = input.quickAddAutofocusEnabled ?? current.quickAddAutofocusEnabled;
       const cleanupAutoTagRulesEnabled = input.cleanupAutoTagRulesEnabled ?? current.cleanupAutoTagRulesEnabled;
       const cleanupArchiveTaggedEnabled = input.cleanupArchiveTaggedEnabled ?? current.cleanupArchiveTaggedEnabled;
@@ -46,6 +47,7 @@ export function createAppSettingsMethods(ctx: KeeperDBContext): Pick<
       upsertSetting("linkPreviewDisplayEnabled", String(linkPreviewDisplayEnabled));
       upsertSetting("popularTagSuggestionsEnabled", String(popularTagSuggestionsEnabled));
       upsertSetting("popularTagSuggestionLimit", String(popularTagSuggestionLimit));
+      upsertSetting("sightAutoExpire", String(sightAutoExpire));
       upsertSetting("quickAddAutofocusEnabled", String(quickAddAutofocusEnabled));
       upsertSetting("cleanupAutoTagRulesEnabled", String(cleanupAutoTagRulesEnabled));
       upsertSetting("cleanupArchiveTaggedEnabled", String(cleanupArchiveTaggedEnabled));
@@ -58,6 +60,7 @@ export function createAppSettingsMethods(ctx: KeeperDBContext): Pick<
         linkPreviewDisplayEnabled,
         popularTagSuggestionsEnabled,
         popularTagSuggestionLimit,
+        sightAutoExpire,
         quickAddAutofocusEnabled,
         cleanupAutoTagRulesEnabled,
         cleanupArchiveTaggedEnabled,

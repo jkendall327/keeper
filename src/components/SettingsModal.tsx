@@ -71,6 +71,7 @@ export function SettingsModal({
             extensionBadgeEnabled={appSettings.extensionBadgeEnabled}
             popularTagSuggestionsEnabled={appSettings.popularTagSuggestionsEnabled}
             popularTagSuggestionLimit={appSettings.popularTagSuggestionLimit}
+            sightAutoExpire={appSettings.sightAutoExpire}
             quickAddAutofocusEnabled={appSettings.quickAddAutofocusEnabled}
             cleanupAutoTagRulesEnabled={appSettings.cleanupAutoTagRulesEnabled}
             cleanupArchiveTaggedEnabled={appSettings.cleanupArchiveTaggedEnabled}

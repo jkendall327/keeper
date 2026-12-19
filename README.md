@@ -49,7 +49,9 @@ There is also a browser extension in this repo for sending content to the app; i
 
 In Settings → Tabs → New Tab Page, choose a custom URL and enter `http://127.0.0.1:3001/new-tab`. Leave address bar focus enabled. Keeper must be running.
 
-Use the eye on an inbox card or in the note editor to keep a note in sight for 72 hours. The new tab page holds five notes, including pictures. Enter a thought there to save it straight to the inbox and keep it in sight. The clock renews the full 72 hours. The × dismisses the note. Expiry, replacement and dismissal leave the note and its pin intact. Archiving or trashing a note removes it from sight.
+Use the eye on an inbox card or in the note editor to keep a note in sight. The new tab page holds five notes, including pictures. Enter a thought there to save it straight to the inbox and keep it in sight.
+
+New items leave In sight after seven days by default. Change the default for future items in **Settings → Notes**. Click the clock on the new tab page or in the note editor to renew for seven days, choose **Keep until removed**, or start a new timer. The × dismisses the note. Expiry, replacement and dismissal leave the note and its pin intact. Archiving or trashing a note removes it from sight.
 
 The new tab page shows all five slots in one row. Scroll sideways on narrow screens. The inbox groups In sight notes below pins. A note that's also pinned appears once, with the pins.
 

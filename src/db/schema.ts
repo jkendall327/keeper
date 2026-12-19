@@ -10,6 +10,21 @@ BEGIN
 END;
 `;
 
+export const SIGHT_SCHEMA_SQL = `
+-- Only the small set on the new tab page needs expiry lookups.
+CREATE TABLE IF NOT EXISTS in_sight (
+  note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+  expires_at INTEGER
+);
+
+CREATE TRIGGER IF NOT EXISTS dismiss_in_sight
+AFTER UPDATE OF archived, trashed ON notes
+WHEN NEW.archived = 1 OR NEW.trashed = 1
+BEGIN
+  DELETE FROM in_sight WHERE note_id = NEW.id;
+END;
+`;
+
 export const SCHEMA_SQL = `
 -- Notes
 CREATE TABLE IF NOT EXISTS notes (
@@ -78,18 +93,7 @@ CREATE TABLE IF NOT EXISTS media (
 
 CREATE INDEX IF NOT EXISTS idx_media_note_id ON media(note_id);
 
--- Only the small set on the new tab page needs expiry lookups.
-CREATE TABLE IF NOT EXISTS in_sight (
-  note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
-  expires_at INTEGER NOT NULL
-);
-
-CREATE TRIGGER IF NOT EXISTS dismiss_in_sight
-AFTER UPDATE OF archived, trashed ON notes
-WHEN NEW.archived = 1 OR NEW.trashed = 1
-BEGIN
-  DELETE FROM in_sight WHERE note_id = NEW.id;
-END;
+${SIGHT_SCHEMA_SQL}
 
 -- Fixed-instant reminders
 CREATE TABLE IF NOT EXISTS reminders (

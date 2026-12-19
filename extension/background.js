@@ -207,7 +207,7 @@ async function rebuildMenus(serverUrl, tags) {
   });
   chrome.contextMenus.create({
     id: "keep-image",
-    title: "Keep image in sight for 3 days",
+    title: "Keep image in sight",
     contexts: ["image"],
   });
   if (tags.length === 0) return;

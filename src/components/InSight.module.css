@@ -129,6 +129,15 @@
 
 .sheet button:disabled { cursor: default; }
 .renew { justify-self: start; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.editorExpiry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--color-accent-wash);
+  color: inherit;
+  font-size: 0.85rem;
+  padding: 10px;
+}
 
 .capture {
   max-width: 660px;
@@ -183,8 +192,9 @@
 .dialog h2 { font-size: 1.15rem; margin: 0; }
 .dialog p { font-size: 0.9rem; margin: 6px 0 16px; opacity: 0.75; }
 
-.dialog button {
+.dialog button, .sheet .dialog button {
   display: block;
+  padding: 12px;
   text-align: left;
   width: 100%;
   white-space: nowrap;
@@ -203,7 +213,7 @@
   margin-right: 10px;
 }
 
-.dialog button:last-child { text-align: center; background: transparent; }
+.dialog button:last-child, .sheet .dialog button:last-child { text-align: center; background: transparent; }
 
 .error {
   position: fixed;

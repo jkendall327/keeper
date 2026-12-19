@@ -5,7 +5,8 @@ import { keeperKeys } from './useKeeperQuery.ts';
 import { useKeeperServices } from '../services.ts';
 
 export type Change =
-  | { action: 'keep' | 'dismiss'; id: NoteId }
+  | { action: 'keep'; id: NoteId; autoExpire?: boolean }
+  | { action: 'dismiss'; id: NoteId }
   | { action: 'create'; body: string; images: File[]; pinned: boolean; saved: () => void };
 
 export function useSight(newTab: boolean) {
@@ -20,10 +21,10 @@ export function useSight(newTab: boolean) {
   });
   const [lastTick, setNow] = useState(Date.now);
   const now = Math.max(lastTick, dataUpdatedAt);
-  const notes = data?.filter(note => note.expiresAt > now) ?? [];
-  const nextExpiry = notes.at(-1)?.expiresAt;
+  const notes = data?.filter(note => note.expiresAt === null || note.expiresAt > now) ?? [];
+  const nextExpiry = Math.min(...notes.map(note => note.expiresAt ?? Infinity));
   useEffect(() => {
-    if (nextExpiry === undefined) return;
+    if (!Number.isFinite(nextExpiry)) return;
     const tick = () => { setNow(Date.now()); };
     const untilExpiry = Math.max(0, nextExpiry - Date.now());
     const timer = window.setTimeout(tick, newTab ? Math.min(60_000, untilExpiry) : untilExpiry);
@@ -42,7 +43,7 @@ export function useSight(newTab: boolean) {
         });
         change.saved();
       } else if (change.action === 'keep') {
-        await client.sight.keep(change.id, replaceId);
+        await client.sight.keep(change.id, replaceId, change.autoExpire);
       } else {
         await client.sight.dismiss(change.id);
       }

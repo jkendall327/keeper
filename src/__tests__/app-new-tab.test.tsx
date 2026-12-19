@@ -3,6 +3,25 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { getTestApiFetch, getTestDB, renderApp } from './app-test-utils.tsx';
 
+it('can turn expiry off and restart a full week from the new tab clock', async () => {
+  const user = userEvent.setup();
+  const db = getTestDB();
+  const note = await db.createNote({ body: 'A favourite', inSight: true });
+  await renderApp('/new-tab');
+  await user.click(await screen.findByText('7d'));
+  await user.click(screen.getByRole('button', { name: 'Keep until removed' }));
+  const permanent = await screen.findByText('No expiry');
+  expect(await db.getInSight()).toMatchObject([{ id: note.id, expiresAt: null }]);
+  await user.click(permanent);
+  const start = Date.now();
+  await user.click(screen.getByRole('button', { name: 'Expire in 7 days' }));
+  expect(await screen.findByText('7d')).toBeVisible();
+  expect((await db.getInSight())[0]?.expiresAt).toBeGreaterThanOrEqual(start + 7 * 86_400_000);
+  await user.click(screen.getByText('7d'));
+  await user.click(screen.getByRole('button', { name: 'Renew for 7 days' }));
+  expect(await db.getInSight()).toHaveLength(1);
+});
+
 it('renders only the five selected notes, captures a pinned replacement and leaves focus alone', async () => {
   const db = getTestDB();
   const user = userEvent.setup();
@@ -21,7 +40,7 @@ it('renders only the five selected notes, captures a pinned replacement and leav
   await user.click(within(dialog).getByRole('button', { name: 'Note 2' }));
   expect(await screen.findByText('Buy a frame')).toBeVisible();
   expect(screen.queryByText('Note 2')).toBeNull();
-  expect(screen.getAllByText('3d')).toHaveLength(5);
+  expect(screen.getAllByText('7d')).toHaveLength(5);
   expect(await db.getInSight()).toHaveLength(5);
   expect((await db.getAllNotes()).map(n => n.body)).toContain('Note 2');
   expect((await db.getAllNotes())[0]).toMatchObject({ pinned: true, body: 'Buy a frame' });
@@ -78,7 +97,7 @@ it('keeps picked and dropped images in a single draft through cancellation and r
   expect(screen.getByAltText('first.png')).toBeVisible();
   expect(screen.getByAltText('second.jpg')).toBeVisible();
   expect(await db.getAllNotes()).toHaveLength(5);
-  await user.click(screen.getByRole('button', { name: 'Keep in sight for 3 days' }));
+  await user.click(screen.getByRole('button', { name: 'Keep in sight' }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Slot 1' }));
   expect(await screen.findByText('Summer')).toBeVisible();
   const notes = await db.getInSight();

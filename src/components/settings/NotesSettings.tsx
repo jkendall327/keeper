@@ -16,6 +16,7 @@ interface NotesSettingsProps {
   extensionBadgeEnabled: boolean;
   popularTagSuggestionsEnabled: boolean;
   popularTagSuggestionLimit: number;
+  sightAutoExpire: boolean;
   quickAddAutofocusEnabled: boolean;
   cleanupAutoTagRulesEnabled: boolean;
   cleanupArchiveTaggedEnabled: boolean;
@@ -28,6 +29,7 @@ export function NotesSettings({
   extensionBadgeEnabled,
   popularTagSuggestionsEnabled,
   popularTagSuggestionLimit,
+  sightAutoExpire,
   quickAddAutofocusEnabled,
   cleanupAutoTagRulesEnabled,
   cleanupArchiveTaggedEnabled,
@@ -46,6 +48,7 @@ export function NotesSettings({
     setting:
       | 'extensionBadgeEnabled'
       | 'popularTagSuggestionsEnabled'
+      | 'sightAutoExpire'
       | 'quickAddAutofocusEnabled'
       | 'cleanupAutoTagRulesEnabled'
       | 'cleanupArchiveTaggedEnabled',
@@ -97,6 +100,18 @@ export function NotesSettings({
         <span>
           <span className={styles.label}>Apply current tag to new notes</span>
           <span className={styles.hint}>New notes created from a tag view inherit that tag.</span>
+        </span>
+      </label>
+      <label className={styles.toggleRow} htmlFor="sight-auto-expire">
+        <input
+          id="sight-auto-expire"
+          type="checkbox"
+          checked={sightAutoExpire}
+          onChange={(e) => { void saveBooleanSetting('sightAutoExpire', e.target.checked); }}
+        />
+        <span>
+          <span className={styles.label}>Expire new In sight items after 7 days</span>
+          <span className={styles.hint}>Existing timers stay the same. Notes remain in your inbox.</span>
         </span>
       </label>
       <label className={styles.toggleRow} htmlFor="cleanup-autotag-rules-enabled">

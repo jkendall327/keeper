@@ -333,7 +333,7 @@ export function createKeeperDBContext(deps: KeeperDBDeps): KeeperDBContext {
 
   function getAppSettingsSync(): AppSettings {
     const rows = db.query(
-      "SELECT key, value FROM app_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "SELECT key, value FROM app_settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [
         "extensionTitleMaxLength",
         "extensionBadgeEnabled",
@@ -341,6 +341,7 @@ export function createKeeperDBContext(deps: KeeperDBDeps): KeeperDBContext {
         "linkPreviewDisplayEnabled",
         "popularTagSuggestionsEnabled",
         "popularTagSuggestionLimit",
+        "sightAutoExpire",
         "quickAddAutofocusEnabled",
         "cleanupAutoTagRulesEnabled",
         "cleanupArchiveTaggedEnabled",
@@ -362,6 +363,7 @@ export function createKeeperDBContext(deps: KeeperDBDeps): KeeperDBContext {
       popularTagSuggestionLimit: popularTagSuggestionLimitValue === undefined
         ? DEFAULT_POPULAR_TAG_SUGGESTION_LIMIT
         : normalizePopularTagSuggestionLimit(Number(popularTagSuggestionLimitValue)),
+      sightAutoExpire: values.get("sightAutoExpire") !== "false",
       quickAddAutofocusEnabled: values.get("quickAddAutofocusEnabled") !== "false",
       cleanupAutoTagRulesEnabled: values.get("cleanupAutoTagRulesEnabled") !== "false",
       cleanupArchiveTaggedEnabled: values.get("cleanupArchiveTaggedEnabled") !== "false",

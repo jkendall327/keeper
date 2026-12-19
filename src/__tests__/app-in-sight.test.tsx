@@ -4,13 +4,58 @@ import { userEvent } from '@testing-library/user-event';
 import { SIGHT_DURATION_MS } from '../db/types.ts';
 import { getNoteCardByText, getTestApiFetch, getTestDB, renderApp } from './app-test-utils.tsx';
 
+it('expires after exactly a week and keeps untimed notes in their slots', async () => {
+  const db = getTestDB();
+  const time = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(time);
+  const week = 7 * 86_400_000;
+  const timed = await db.createNote({ body: 'Timed', pinned: true, inSight: true });
+  await db.updateAppSettings({ sightAutoExpire: false });
+  for (let i = 0; i < 4; i++) await db.createNote({ body: String(i), inSight: true });
+  clock.mockReturnValue(time + week - 1);
+  expect(await db.getInSight()).toHaveLength(5);
+  await expect(async () => db.createNote({ body: 'Full', inSight: true })).rejects.toThrow('In sight is full');
+  clock.mockReturnValue(time + week);
+  expect((await db.getInSight()).map(n => n.expiresAt)).toEqual([null, null, null, null]);
+  expect(await db.getNote(timed.id)).toEqual(timed);
+  await db.createNote({ body: 'New', inSight: true });
+  clock.mockReturnValue(time + 10 * week);
+  expect(await db.getInSight()).toHaveLength(5);
+});
+
+it('uses the Notes default for future captures and allows a timer override in the editor', async () => {
+  const db = getTestDB();
+  const user = userEvent.setup();
+  const original = await db.createNote({ body: 'Existing timer', inSight: true });
+  const [before] = await db.getInSight();
+  await renderApp();
+  await user.click(screen.getByLabelText('Open settings'));
+  await user.click(screen.getByRole('tab', { name: 'Notes' }));
+  const toggle = screen.getByRole('checkbox', { name: /Expire new In sight items/ });
+  expect(toggle).toBeChecked();
+  await user.click(toggle);
+  await waitFor(() => { expect(toggle).not.toBeChecked(); });
+  await user.click(screen.getByLabelText('Close settings'));
+  const response = await getTestApiFetch()('/api/notes', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Keeper-Source': 'extension' },
+    body: JSON.stringify({ body: 'From extension', inSight: true }),
+  });
+  expect(response.ok).toBe(true);
+  expect(await db.getInSight()).toEqual([expect.objectContaining({ expiresAt: null }), before]);
+  await user.click(screen.getByText(original.body));
+  await user.click(await screen.findByRole('button', { name: 'Change In sight expiry' }));
+  await user.click(screen.getByRole('button', { name: 'Keep until removed' }));
+  expect(await screen.findByText('In sight · No expiry')).toBeVisible();
+  expect((await db.getInSight()).map(n => n.expiresAt)).toEqual([null, null]);
+});
+
 it('keeps an inbox note in sight and dismisses it without changing pin state', async () => {
   const db = getTestDB();
   const note = await db.createNote({ body: 'Pick up the frame', pinned: true });
   const user = userEvent.setup();
   await renderApp();
   const card = within(getNoteCardByText(note.body));
-  const keep = await card.findByRole('button', { name: 'Keep in sight for 3 days' });
+  const keep = await card.findByRole('button', { name: 'Keep in sight' });
   await waitFor(() => expect(keep).toBeEnabled());
   await user.click(keep);
   const remove = await card.findByRole('button', { name: 'Remove from sight' });

@@ -165,6 +165,7 @@ export interface AppSettings {
   linkPreviewDisplayEnabled: boolean;
   popularTagSuggestionsEnabled: boolean;
   popularTagSuggestionLimit: number;
+  sightAutoExpire: boolean;
   quickAddAutofocusEnabled: boolean;
   cleanupAutoTagRulesEnabled: boolean;
   cleanupArchiveTaggedEnabled: boolean;
@@ -178,6 +179,7 @@ export interface UpdateAppSettingsInput {
   linkPreviewDisplayEnabled?: boolean;
   popularTagSuggestionsEnabled?: boolean;
   popularTagSuggestionLimit?: number;
+  sightAutoExpire?: boolean;
   quickAddAutofocusEnabled?: boolean;
   cleanupAutoTagRulesEnabled?: boolean;
   cleanupArchiveTaggedEnabled?: boolean;
@@ -189,10 +191,10 @@ export interface UpdateAppSettingsInput {
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"];
 export const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 export const SIGHT_LIMIT = 5;
-export const SIGHT_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
+export const SIGHT_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface SightNote extends Note {
-  expiresAt: number;
+  expiresAt: number | null;
 }
 
 export class SightConflict extends Error {}
@@ -233,7 +235,7 @@ export interface KeeperDB {
   getNote(id: NoteId): Promise<NoteWithTags | null>;
   resolveNotes(ids: NoteId[]): Promise<NoteResolveResult[]>;
   getInSight(): Promise<SightNote[]>;
-  keepInSight(id: NoteId, replaceId?: NoteId): Promise<void>;
+  keepInSight(id: NoteId, replaceId?: NoteId, autoExpire?: boolean): Promise<void>;
   dismissFromSight(id: NoteId): Promise<void>;
   getAllNotes(): Promise<NoteWithTags[]>;
   updateNote(input: UpdateNoteInput): Promise<NoteWithTags>;

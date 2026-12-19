@@ -115,12 +115,16 @@ export function registerRoutes(
 
   app.get("/api/in-sight", () => db.getInSight());
 
-  app.put<{ Params: { id: string }; Body: { replaceId?: string } | undefined }>(
+  app.put<{ Params: { id: string }; Body: { replaceId?: string; autoExpire?: boolean } | undefined }>(
     "/api/in-sight/:id",
     async (req, reply) => {
       const replaceId = req.body?.replaceId;
+      const autoExpire = req.body?.autoExpire;
+      if (autoExpire !== undefined && typeof autoExpire !== "boolean") {
+        return reply.code(400).send({ error: "Invalid expiry option" });
+      }
       try {
-        await db.keepInSight(toNoteId(req.params.id), replaceId === undefined ? undefined : toNoteId(replaceId));
+        await db.keepInSight(toNoteId(req.params.id), replaceId === undefined ? undefined : toNoteId(replaceId), autoExpire);
       } catch (error) {
         if (error instanceof SightConflict) return reply.code(409).send({ error: error.message });
         throw error;

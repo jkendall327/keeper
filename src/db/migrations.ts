@@ -1,5 +1,5 @@
 import type { SqliteDb, SqlRow } from "./sqlite-db.ts";
-import { NOTES_FTS_UPDATE_TRIGGER_SQL, SCHEMA_SQL } from "./schema.ts";
+import { NOTES_FTS_UPDATE_TRIGGER_SQL, SCHEMA_SQL, SIGHT_SCHEMA_SQL } from "./schema.ts";
 import { extractUrls } from "./url-detect.ts";
 
 const BASELINE_SCHEMA_VERSION = 1;
@@ -73,6 +73,28 @@ ${NOTES_FTS_UPDATE_TRIGGER_SQL}
     version: 6,
     name: "notes kept in sight",
     up: (db) => { db.execRaw(SCHEMA_SQL); },
+  },
+  {
+    version: 7,
+    name: "optional one-week sight expiry",
+    up: (db) => {
+      // A fresh database already has the nullable column from SCHEMA_SQL.
+      const expiry = db.query("PRAGMA table_info(in_sight)").find(row => row["name"] === "expires_at");
+      if (expiry?.["notnull"] !== 1) return;
+      db.execRaw(`
+DROP TRIGGER IF EXISTS dismiss_in_sight;
+ALTER TABLE in_sight RENAME TO in_sight_v6;
+${SIGHT_SCHEMA_SQL}
+`);
+      // Extend active three-day timers from their original start, never revive expired ones.
+      db.run(
+        `INSERT INTO in_sight (note_id, expires_at)
+         SELECT note_id, expires_at + ? FROM in_sight_v6 WHERE expires_at > ?
+         ORDER BY expires_at, rowid`,
+        [4 * 24 * 60 * 60 * 1000, Date.now()],
+      );
+      db.execRaw("DROP TABLE in_sight_v6");
+    },
   },
 ];
 

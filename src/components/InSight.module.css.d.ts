@@ -4,6 +4,7 @@ declare const styles: {
   readonly "content": string;
   readonly "count": string;
   readonly "dialog": string;
+  readonly "editorExpiry": string;
   readonly "empty": string;
   readonly "error": string;
   readonly "eye": string;

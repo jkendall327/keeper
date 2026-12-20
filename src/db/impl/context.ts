@@ -3,6 +3,7 @@ import {
   DEFAULT_POPULAR_TAG_SUGGESTION_LIMIT,
   normalizePopularTagSuggestionLimit,
   toNoteId,
+  TODO_TAG,
 } from "../types.ts";
 import { extractUrls } from "../url-detect.ts";
 import type {
@@ -264,6 +265,11 @@ export function createKeeperDBContext(deps: KeeperDBDeps): KeeperDBContext {
   }
 
   function ensureTag(tagName: string): number {
+    if (tagName.toUpperCase() === TODO_TAG) {
+      const existing = db.query("SELECT id FROM tags WHERE name = ? COLLATE NOCASE", [TODO_TAG])[0];
+      if (existing !== undefined) return rowNumber(existing, "id");
+      tagName = TODO_TAG;
+    }
     db.run("INSERT OR IGNORE INTO tags (name) VALUES (?)", [tagName]);
     const tagRow = db.query("SELECT id FROM tags WHERE name = ?", [tagName])[0];
     if (tagRow === undefined)

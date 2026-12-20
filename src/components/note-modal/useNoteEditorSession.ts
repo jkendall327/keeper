@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
-import type { NoteWithTags, Tag } from '../../db/types.ts';
+import { tagOptions, type NoteWithTags, type Tag } from '../../db/types.ts';
 import { usePopularTagSuggestions } from '../../hooks/useKeeperQuery.ts';
 import type { NoteCommands } from '../note-commands.ts';
 
@@ -230,7 +230,7 @@ export function useNoteEditorSession({
   const suggestions =
     trimmedTagInput === ''
       ? (popularSuggestions.data ?? []).filter((tag) => !noteTagNames.has(tag.name))
-      : allTags
+      : tagOptions(allTags)
           .filter(
             (tag) =>
               tag.name.toLowerCase().includes(trimmedTagInput.toLowerCase()) &&

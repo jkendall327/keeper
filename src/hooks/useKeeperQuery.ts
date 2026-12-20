@@ -9,6 +9,7 @@ import {
   useSuspenseQuery,
   type QueryClient,
 } from '@tanstack/react-query';
+import { isTodoTag } from '../db/types.ts';
 import { useKeeperServices } from '../services.ts';
 import type { KeeperClient, NoteDraft } from '../db/db-client.ts';
 import type {
@@ -25,31 +26,15 @@ import type {
 } from '../db/types.ts';
 import type { SystemStatus } from '../system-status.ts';
 import type { FilterType } from '../components/Sidebar.tsx';
+import { keeperKeys } from './keeper-keys.ts';
 import { canPatchNoteTags, patchCachedNoteTags, type TagChange } from './note-tag-cache.ts';
+
+export { keeperKeys } from './keeper-keys.ts';
 
 // randomUUID is unavailable on plain HTTP. The stream only needs a unique tab ID.
 const eventSourceId = crypto.getRandomValues(new Uint32Array(4)).join('-');
 
 const EMPTY_NOTES: NoteWithTags[] = [];
-
-export const keeperKeys = {
-  notes: ['notes'] as const,
-  sight: ['notes', 'sight'] as const,
-  inbox: ['notes', 'inbox'] as const,
-  note: (id: NoteId) => ['notes', 'detail', id] as const,
-  view: (name: string) => ['notes', 'view', name] as const,
-  search: (query: string, trashed = false) => ['notes', 'search', trashed ? 'trash' : 'active', query] as const,
-  tags: ['tags'] as const,
-  popularTagSuggestions: (noteId: NoteId, limit: number) => ['tags', 'popularSuggestions', noteId, limit] as const,
-  settings: ['settings'] as const,
-  systemStatus: ['systemStatus'] as const,
-  autoTagRules: ['autoTagRules'] as const,
-  mediaForNote: (noteId: NoteId) => ['media', 'note', noteId] as const,
-  reminders: ['reminders'] as const,
-  reminderList: ['reminders', 'list'] as const,
-  reminderSummary: ['reminders', 'summary'] as const,
-  reminder: (noteId: NoteId) => ['reminders', 'note', noteId] as const,
-};
 
 // The default structural sharing matches array items by index, so inserting or
 // moving one note would give every later note a new object and redraw its card.
@@ -165,6 +150,7 @@ export function useDisplayedNotes(
           return client.views.tag(activeFilter.tagId, { signal });
         case 'all':
         case 'chat':
+        case 'todos':
         case 'reminders':
           return Promise.resolve(EMPTY_NOTES);
       }
@@ -173,6 +159,11 @@ export function useDisplayedNotes(
     structuralSharing: shareNotesById,
   });
 
+  if (activeFilter.type === 'todos') {
+    const search = trimmedSearchQuery.toLocaleLowerCase();
+    return inboxQuery.data.filter(note => note.tags.some(isTodoTag) &&
+      (search === '' || `${note.title}\n${note.body}`.toLocaleLowerCase().includes(search)));
+  }
   if (trimmedSearchQuery === '') {
     if (activeFilter.type === 'all') return inboxQuery.data;
     if (activeFilter.type === 'chat') return EMPTY_NOTES;
@@ -581,7 +572,7 @@ export function useRefreshKeeperData() {
 
 function getViewKey(activeFilter: FilterType, searchQuery: string) {
   if (activeFilter.type === 'tag' && activeFilter.tagId === null) return null;
-  if (activeFilter.type === 'reminders') return null;
+  if (activeFilter.type === 'reminders' || activeFilter.type === 'todos') return null;
   if (searchQuery !== '') return keeperKeys.search(searchQuery, activeFilter.type === 'trash');
 
   switch (activeFilter.type) {

@@ -55,7 +55,7 @@
 .empty { color: var(--muted); margin: 0; font-size: 0.95rem; }
 
 .list {
-  --content-height: clamp(96px, min(46svh, 88svh - 230px), 560px);
+  --content-height: clamp(80px, min(46svh, 88svh - 400px), 560px);
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(min(160px, 75vw), 1fr);
@@ -69,7 +69,7 @@
 }
 
 .sheet:has([data-image-previews]) .list {
-  --content-height: clamp(80px, min(46svh, 88svh - 340px), 560px);
+  --content-height: clamp(80px, min(46svh, 88svh - 510px), 560px);
 }
 
 .list > li {
@@ -141,7 +141,7 @@
 
 .capture {
   max-width: 660px;
-  margin: 24px auto 0;
+  margin: 14px auto 0;
   flex-wrap: wrap;
   box-sizing: border-box;
   padding: 10px 10px 10px 16px;
@@ -238,6 +238,13 @@
 .page[data-dragging="true"] {
   outline: 3px dashed var(--accent);
   outline-offset: -10px;
+}
+
+.saved {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 6px 0 -24px;
 }
 
 .imageError { font-size: 0.85rem; color: light-dark(#a62222, #ffa5a5); }

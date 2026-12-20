@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { clsx } from 'clsx';
-import { tagDisplayIcon, type Tag } from '../db/types.ts';
+import { isTodoTag, tagDisplayIcon, type Tag } from '../db/types.ts';
 import { Icon } from './Icon.tsx';
 import { IconPicker } from './IconPicker.tsx';
 import styles from './Sidebar.module.css';
@@ -12,6 +12,7 @@ export type FilterType =
   | { type: 'trash' }
   | { type: 'links' }
   | { type: 'duplicates' }
+  | { type: 'todos' }
   | { type: 'reminders' }
   | { type: 'chat' }
   | { type: 'tag'; tagId: number | null; tagName: string };
@@ -71,11 +72,17 @@ export function Sidebar({ tags, activeFilter, advancedModeEnabled, onFilterChang
         >
           <Icon name="notes" size={18} /> Inbox
         </button>
+        <button
+          className={clsx(styles.tab, styles.viewTab, isActive({ type: 'todos' }) && styles.tabActive)}
+          onClick={() => { onFilterChange({ type: 'todos' }); }}
+        >
+          <Icon name="check_circle" size={18} /> TODO
+        </button>
         <a href="/new-tab" className={clsx(styles.tab, styles.viewTab, styles.sight)}>
           <Icon name="visibility" size={18} /> In sight
         </a>
 
-        {tags.map((tag) => (
+        {tags.filter(tag => !isTodoTag(tag)).map((tag) => (
           <div key={tag.id} className={styles.tagItem}>
             {editingTagId === tag.id ? (
               <input

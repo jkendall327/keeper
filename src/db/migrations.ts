@@ -96,6 +96,11 @@ ${SIGHT_SCHEMA_SQL}
       db.execRaw("DROP TABLE in_sight_v6");
     },
   },
+  {
+    version: 8,
+    name: "snooze TODOs on the new tab page",
+    up: (db) => { db.execRaw(SCHEMA_SQL); },
+  },
 ];
 
 export const CURRENT_SCHEMA_VERSION =

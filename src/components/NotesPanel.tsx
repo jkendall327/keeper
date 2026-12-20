@@ -4,6 +4,7 @@ import { useKeeperRouteState } from '../hooks/useKeeperRouteState.ts';
 import { useNoteCommands } from '../hooks/useNoteCommands.ts';
 import { useNoteMutations, useTags } from '../hooks/useKeeperQuery.ts';
 import { Icon } from './Icon.tsx';
+import { TODO_TAG } from '../db/types.ts';
 import { SightContext } from '../hooks/useSight.ts';
 import { groupNotes } from './note-groups.ts';
 import { NoteGrid } from './NoteGrid.tsx';
@@ -75,16 +76,21 @@ export function NotesPanel({
     ? allTags.find((tag) => tag.id === activeFilter.tagId)
     : undefined;
   const isTrashView = activeFilter.type === 'trash';
+  const isTodoView = activeFilter.type === 'todos';
   const isRemindersView = activeFilter.type === 'reminders';
   const noteCommands = useNoteCommands({ isTrashView });
 
   const handleCreateNote = useCallback(async (input: NoteDraft) => {
+    if (isTodoView) {
+      await createNote({ ...input, initialTagNames: [TODO_TAG] });
+      return;
+    }
     if (autoApplyActiveTag && activeTag !== undefined) {
       await createNote({ ...input, initialTagNames: [activeTag.name] });
       return;
     }
     await createNote(input);
-  }, [activeTag, autoApplyActiveTag, createNote]);
+  }, [activeTag, autoApplyActiveTag, createNote, isTodoView]);
 
   const handleNoteSelect = useCallback((note: NoteWithTags) => {
     noteModalRef.current?.open(note.id);
@@ -115,6 +121,7 @@ export function NotesPanel({
         </div>
       ) : (
         <QuickAdd
+          todo={isTodoView}
           ref={quickAddRef}
           isMobile={isMobile}
           autoFocus={!isMobile && quickAddAutofocusEnabled}
@@ -122,14 +129,14 @@ export function NotesPanel({
         />
       )}
     </>
-  ), [displayedNotes.length, handleCreateNote, isMobile, isRemindersView, quickAddAutofocusEnabled, searchQuery]);
+  ), [displayedNotes.length, handleCreateNote, isMobile, isRemindersView, isTodoView, quickAddAutofocusEnabled, searchQuery]);
 
   return (
     <>
       <NoteGrid
         groups={groups}
         searchQuery={searchQuery}
-        substringSearch={isRemindersView}
+        substringSearch={isRemindersView || isTodoView}
         onTagSelect={handleTagSelect}
         remindersByNoteId={remindersByNoteId}
         allTags={allTags}
@@ -150,6 +157,13 @@ export function NotesPanel({
           <p className={styles.emptyStateHint}>Start typing above to capture a note</p>
         </div>
       )}
+      {displayedNotes.length === 0 && searchQuery.trim() === '' && isTodoView && (
+        <div className={styles.emptyState}>
+          <Icon name="check_circle" size={48} />
+          <p className={styles.emptyStateText}>No open TODOs</p>
+          <p className={styles.emptyStateHint}>Add one above or tag a note TODO to see it on new tabs.</p>
+        </div>
+      )}
       {displayedNotes.length === 0 && searchQuery.trim() === '' && isRemindersView && (
         <div className={styles.emptyState} data-testid="reminders-empty-state">
           <Icon name="notifications_none" size={48} />
@@ -159,6 +173,7 @@ export function NotesPanel({
       )}
       <NoteModalHost
         ref={noteModalRef}
+        {...(isTodoView ? { initialId: window.location.hash.slice(1) } : {})}
         displayedNotes={groups.ordered}
         remindersByNoteId={remindersByNoteId}
         allTags={allTags}

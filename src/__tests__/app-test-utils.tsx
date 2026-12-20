@@ -50,11 +50,11 @@ export async function useFileBackedTestApp() {
   currentTestApp = await createFileBackedTestApp();
 }
 
-export async function renderApp(route = '/inbox') {
-  if (currentTestApp === null) throw new Error('Test app has not been created');
+export async function renderApp(route = '/inbox', apiFetch = getTestApiFetch()) {
   window.history.replaceState({}, '', route);
-  const { default: App } = await import('../App');
-  const apiFetch = createFetchBridge(currentTestApp);
+  const App = route === '/new-tab'
+    ? (await import('../components/InSight.tsx')).NewTab
+    : (await import('../App')).default;
   const client = createHttpClient(apiFetch);
   // eslint-disable-next-line @typescript-eslint/require-await
   await act(async () => {

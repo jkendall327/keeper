@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { getTestApiFetch, getTestDB, renderApp } from './app-test-utils.tsx';
+import { getTestApiFetch, getTestDB, renderApp, setTestVisibilityState, TestEventSource } from './app-test-utils.tsx';
 
 it('can turn expiry off and restart a full week from the new tab clock', async () => {
   const user = userEvent.setup();
@@ -141,4 +141,33 @@ it('stores the original GIF file intact when the clipboard supplies one', async 
   const response = await getTestApiFetch()(saved.getAttribute('src') ?? '');
   expect(response.headers.get('content-type')).toBe('image/gif');
   expect(new Uint8Array(await response.arrayBuffer())).toEqual(frames);
+});
+
+it('loads only the two previews once and catches up when a hidden tab returns', async () => {
+  const db = getTestDB();
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  await db.createNote({ body: 'Timed photo', inSight: true });
+  await db.createNote({ body: 'First task', initialTagNames: ['TODO'] });
+  const fetch = vi.fn(getTestApiFetch());
+  const requests = () => fetch.mock.calls.map(([input]) => input instanceof Request ? input.url : input.toString()).sort();
+  await renderApp('/new-tab', fetch);
+  expect(await screen.findByText('Timed photo')).toBeVisible();
+  expect(await screen.findByText('First task')).toBeVisible();
+  expect(requests()).toEqual(['/api/in-sight', '/api/todos']);
+
+  const changeVisibility = (state: DocumentVisibilityState) => {
+    setTestVisibilityState(state);
+    act(() => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
+  };
+  changeVisibility('hidden');
+  clock.mockReturnValue(now + 8 * 86_400_000);
+  await db.createNote({ body: 'Second task', initialTagNames: ['TODO'] });
+  await db.createNote({ body: 'New photo', inSight: true });
+  changeVisibility('visible');
+  expect(await screen.findByText('New photo')).toBeVisible();
+  expect(screen.queryByText('Timed photo')).toBeNull();
+  expect(await screen.findByText('Second task')).toBeVisible();
+  expect(requests()).toEqual(['/api/in-sight', '/api/in-sight', '/api/todos', '/api/todos']);
+  expect(TestEventSource.instances).toHaveLength(0);
 });

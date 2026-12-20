@@ -7,7 +7,7 @@ import type {
   UpdateAppSettingsInput,
   UpdateNoteInput,
 } from "../src/db/types.ts";
-import { IMAGE_TYPES, MAX_IMAGE_BYTES, SightConflict, normalizePopularTagSuggestionLimit, toNoteId, toNoteIds } from "../src/db/types.ts";
+import { type TodoChange, isTodoTag, IMAGE_TYPES, MAX_IMAGE_BYTES, SightConflict, normalizePopularTagSuggestionLimit, toNoteId, toNoteIds } from "../src/db/types.ts";
 import { bufferToArrayBuffer, type MediaHandler, type StagedMedia } from "./media-handler.ts";
 import { truncateExtensionTitle } from "../src/utils/extension-title.ts";
 import { createEventBroadcaster } from "./events.ts";
@@ -111,6 +111,25 @@ export function registerRoutes(
     );
     void linkMetadataQueue.enqueueFromBody(note.body);
     return note;
+  });
+
+  app.get("/api/todos", () => db.getTodoPreview(Date.now()));
+
+  app.put<{ Params: { id: string }; Body: TodoChange | null | undefined }>("/api/todos/:id", async (req, reply) => {
+    const change = req.body;
+    if (change === null || typeof change !== "object" || ("completed" in change
+      ? typeof change.completed !== "boolean"
+      : change.snoozedUntil !== null && !Number.isSafeInteger(change.snoozedUntil))) {
+      return reply.code(400).send({ error: "Invalid TODO change" });
+    }
+    if (!await db.updateTodo(toNoteId(req.params.id), change)) {
+      return reply.code(409).send({ error: "TODO no longer available" });
+    }
+    if ("completed" in change) {
+      reminderScheduler.scheduleChanged();
+      broadcast("refresh");
+    }
+    return {};
   });
 
   app.get("/api/in-sight", () => db.getInSight());
@@ -256,7 +275,9 @@ export function registerRoutes(
   app.post<{ Params: { id: string } }>(
     "/api/notes/:id/archive",
     async (req) => {
-      return db.toggleArchiveNote(toNoteId(req.params.id));
+      const note = await db.toggleArchiveNote(toNoteId(req.params.id));
+      if (note.tags.some(isTodoTag)) reminderScheduler.scheduleChanged();
+      return note;
     },
   );
 

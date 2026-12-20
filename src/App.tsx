@@ -23,6 +23,7 @@ import { useSidebarSwipe } from './hooks/useSidebarSwipe.ts';
 import { useIsMobile } from './hooks/useIsMobile.ts';
 import { useKeeperRouteState } from './hooks/useKeeperRouteState.ts';
 import { useWebShareTarget } from './hooks/useWebShareTarget.ts';
+import { TodoProvider } from './components/Todos.tsx';
 import { NewTab, SightProvider } from './components/InSight.tsx';
 import { AppHeader } from './components/AppHeader.tsx';
 import { LoadingIndicator } from './components/LoadingIndicator.tsx';
@@ -56,7 +57,7 @@ function KeeperApp() {
       </main>
     );
   }
-  return ready ? <SightProvider><KeeperContent /></SightProvider> : <LoadingIndicator />;
+  return ready ? <TodoProvider><SightProvider><KeeperContent /></SightProvider></TodoProvider> : <LoadingIndicator />;
 }
 
 function KeeperContent() {
@@ -239,6 +240,7 @@ const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: 'inbox',
 const untaggedRoute = createRoute({ getParentRoute: () => rootRoute, path: 'untagged', component: KeeperApp });
 const archiveRoute = createRoute({ getParentRoute: () => rootRoute, path: 'archive', component: KeeperApp });
 const linksRoute = createRoute({ getParentRoute: () => rootRoute, path: 'links', component: KeeperApp });
+const todosRoute = createRoute({ getParentRoute: () => rootRoute, path: 'todos', component: KeeperApp });
 const remindersRoute = createRoute({ getParentRoute: () => rootRoute, path: 'reminders', component: KeeperApp });
 const duplicatesRoute = createRoute({ getParentRoute: () => rootRoute, path: 'duplicates', component: KeeperApp });
 const trashRoute = createRoute({ getParentRoute: () => rootRoute, path: 'trash', component: KeeperApp });
@@ -263,6 +265,7 @@ const routeTree = rootRoute.addChildren([
   untaggedRoute,
   archiveRoute,
   linksRoute,
+  todosRoute,
   remindersRoute,
   duplicatesRoute,
   trashRoute,

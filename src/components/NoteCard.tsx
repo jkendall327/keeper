@@ -1,6 +1,7 @@
 import { memo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
-import { tagDisplayIcon, type NoteWithTags, type Reminder, type Tag } from '../db/types.ts';
+import { TodoCheck } from './Todos.tsx';
+import { isTodoTag, tagDisplayIcon, type NoteWithTags, type Reminder, type Tag } from '../db/types.ts';
 import { formatReminderDateTime } from '../utils/reminders.ts';
 import { Icon } from './Icon.tsx';
 import { MarkdownPreview } from './MarkdownPreview.tsx';
@@ -151,6 +152,9 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
             <Icon name="push_pin" className={note.pinned ? styles.filledIcon : ''} />
           </button>
         </div>
+      )}
+      {!note.archived && !note.trashed && note.tags.some(isTodoTag) && (
+        <TodoCheck card id={note.id} label={note.title !== '' ? note.title : note.body.slice(0, 120)} />
       )}
       {note.title !== '' && <h3 className={styles.title}>{highlightText(note.title, searchQuery, substringSearch)}</h3>}
       {(() => {

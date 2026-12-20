@@ -9,6 +9,7 @@ export interface NoteModalHostHandle {
 }
 
 interface NoteModalHostProps {
+  initialId?: string;
   displayedNotes: NoteWithTags[];
   remindersByNoteId: ReadonlyMap<NoteId, Reminder>;
   allTags: Tag[];
@@ -20,6 +21,7 @@ interface NoteModalHostProps {
 
 export const NoteModalHost = forwardRef<NoteModalHostHandle, NoteModalHostProps>(
   function NoteModalHost({
+    initialId,
     displayedNotes,
     remindersByNoteId,
     allTags,
@@ -28,7 +30,10 @@ export const NoteModalHost = forwardRef<NoteModalHostHandle, NoteModalHostProps>
     showLinkPreviews,
     isTrashView,
   }, ref) {
-    const [session, setSession] = useState<{ selectedId: NoteId; notes: NoteWithTags[] } | null>(null);
+    const [session, setSession] = useState<{ selectedId: NoteId; notes: NoteWithTags[] } | null>(() => {
+      const initial = initialId === undefined ? undefined : displayedNotes.find(note => note.id === initialId);
+      return initial === undefined ? null : { selectedId: initial.id, notes: displayedNotes };
+    });
     const [retainSelection, setRetainSelection] = useState(false);
     const selectedNoteId = session?.selectedId ?? null;
     const selectedNote = selectedNoteId === null

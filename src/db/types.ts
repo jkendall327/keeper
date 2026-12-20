@@ -30,6 +30,24 @@ export interface Tag {
   icon: string | null;
 }
 
+export const TODO_TAG = "TODO";
+
+export function isTodoTag(tag: Tag): boolean {
+  return tag.name.toUpperCase() === TODO_TAG;
+}
+
+// A new database has no TODO tag yet. Tag pickers only submit names.
+export function tagOptions(tags: Tag[]): Tag[] {
+  return tags.some(isTodoTag) ? tags : [{ id: -1, name: TODO_TAG, icon: null }, ...tags];
+}
+
+export interface TodoPreview {
+  total: number;
+  items: { id: NoteId; label: string; dueAt: number | null }[];
+}
+
+export type TodoChange = { completed: boolean } | { snoozedUntil: number | null };
+
 export interface NoteTag {
   note_id: NoteId;
   tag_id: number;
@@ -101,7 +119,7 @@ export type NoteResolveResult =
 
 /** Default icon for tags without a custom icon */
 export function tagDisplayIcon(tag: Tag): string {
-  return tag.icon ?? "label";
+  return tag.icon ?? (isTodoTag(tag) ? "check_circle" : "label");
 }
 
 export interface SearchResult extends NoteWithTags {
@@ -234,6 +252,8 @@ export interface KeeperDB {
   createNote(input: CreateNoteInput, images?: NewMedia[]): Promise<NoteWithTags>;
   getNote(id: NoteId): Promise<NoteWithTags | null>;
   resolveNotes(ids: NoteId[]): Promise<NoteResolveResult[]>;
+  getTodoPreview(now: number): Promise<TodoPreview>;
+  updateTodo(id: NoteId, change: TodoChange): Promise<boolean>;
   getInSight(): Promise<SightNote[]>;
   keepInSight(id: NoteId, replaceId?: NoteId, autoExpire?: boolean): Promise<void>;
   dismissFromSight(id: NoteId): Promise<void>;

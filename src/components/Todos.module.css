@@ -1,0 +1,95 @@
+.todos {
+  max-width: 660px;
+  margin: 20px auto 0;
+}
+
+.heading, .row, .notice, .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.heading {
+  font-size: 0.85rem;
+  gap: 2px;
+}
+
+.heading a:first-child {
+  color: var(--ink);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.heading a:last-child {
+  color: var(--muted);
+  margin-left: auto;
+}
+
+.row {
+  border-top: 1px solid var(--line);
+  min-height: 38px;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.todos a:hover { color: var(--accent); }
+
+.row time {
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.row .due { color: light-dark(#ab4b12, #ffbd90); }
+
+.check {
+  width: fit-content;
+  font-size: 0.84rem;
+  padding: 4px 0 8px;
+  cursor: pointer;
+}
+
+.row .check { padding: 9px 4px; }
+
+.check input {
+  height: 17px;
+  width: 17px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--color-accent);
+}
+
+.notice {
+  position: fixed;
+  z-index: 9000;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  background: var(--surface-card);
+  border: 1px solid var(--color-border-soft);
+  border-radius: 12px;
+  box-shadow: 0 4px 18px #0002;
+  padding: 6px 10px 6px 16px;
+  width: max-content;
+  max-width: 85vw;
+  font-size: 0.9rem;
+}
+
+.notice s {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice button {
+  color: var(--color-accent);
+  background: transparent;
+  padding: 8px;
+}

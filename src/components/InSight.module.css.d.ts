@@ -12,6 +12,7 @@ declare const styles: {
   readonly "list": string;
   readonly "page": string;
   readonly "renew": string;
+  readonly "saved": string;
   readonly "sheet": string;
   readonly "viewer": string;
 };

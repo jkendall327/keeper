@@ -31,7 +31,7 @@ export function SidebarContainer({
       advancedModeEnabled={advancedModeEnabled}
       unreadReminderCount={reminderSummary.unreadCount}
       onFilterChange={(filter) => {
-        navigateToFilter(filter);
+        navigateToFilter(filter, filter.type === 'todos');
         clearSelectedNotes();
         if (isMobile) onSidebarClose();
       }}

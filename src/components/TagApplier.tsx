@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { tagDisplayIcon, type NoteId, type Tag } from '../db/types.ts';
+import { tagOptions, tagDisplayIcon, type NoteId, type Tag } from '../db/types.ts';
 import { Icon } from './Icon.tsx';
 import styles from './TagApplier.module.css';
 
@@ -113,10 +113,10 @@ export function TagApplier({
     }
   };
 
-  // Filter tags by input
+  const options = tagOptions(allTags);
   const filteredTags = inputValue.trim() === ''
-    ? allTags
-    : allTags.filter((t) => t.name.toLowerCase().includes(inputValue.trim().toLowerCase()));
+    ? options
+    : options.filter((t) => t.name.toLowerCase().includes(inputValue.trim().toLowerCase()));
 
   const popover = (
     <div

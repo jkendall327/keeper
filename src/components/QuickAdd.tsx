@@ -8,12 +8,13 @@ import styles from './QuickAdd.module.css';
 
 interface QuickAddProps {
   autoFocus: boolean;
+  todo?: boolean;
   isMobile: boolean;
   onCreate: (input: NoteDraft) => Promise<void>;
 }
 
 export const QuickAdd = forwardRef<HTMLTextAreaElement, QuickAddProps>(
-  function QuickAdd({ autoFocus, isMobile, onCreate }, ref) {
+  function QuickAdd({ todo = false, autoFocus, isMobile, onCreate }, ref) {
     const [body, setBody] = useState('');
     const bodyRef = useRef('');
     const [saveFailed, setSaveFailed] = useState(false);
@@ -81,7 +82,7 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, QuickAddProps>(
         <textarea
           ref={textareaRef}
           className={styles.input}
-          placeholder="Take a note..."
+          placeholder={todo ? "Add a TODO..." : "Take a note..."}
           value={body}
           onChange={(e) => { changeBody(e.target.value); }}
           readOnly={uploading}

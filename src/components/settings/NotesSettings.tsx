@@ -135,7 +135,7 @@ export function NotesSettings({
         />
         <span>
           <span className={styles.label}>Archive tagged notes during cleanup</span>
-          <span className={styles.hint}>After autotagging, the cleanup button archives active notes that already have tags.</span>
+          <span className={styles.hint}>After autotagging, cleanup archives tagged notes except open TODOs.</span>
         </span>
       </label>
       <label className={styles.toggleRow} htmlFor="extension-badge-enabled">

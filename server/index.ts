@@ -79,6 +79,10 @@ await app.register(fastifyStatic, {
   },
 });
 
+// The new tab has a smaller Vite entry and needs no client-side router.
+app.get("/new-tab", (_req, reply) => reply.sendFile("new-tab.html"));
+app.get("/new-tab/", (_req, reply) => reply.sendFile("new-tab.html"));
+
 // SPA fallback: serve index.html for non-API routes
 app.setNotFoundHandler(async (req, reply) => {
   if (req.url.startsWith("/api/") || req.url.startsWith("/assets/")) {

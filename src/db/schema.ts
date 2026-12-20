@@ -82,6 +82,25 @@ CREATE TABLE IF NOT EXISTS note_tags (
 
 CREATE INDEX IF NOT EXISTS idx_note_tags_tag_id_note_id ON note_tags(tag_id, note_id);
 
+CREATE TABLE IF NOT EXISTS todo_snoozes (
+  note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+  until_ms INTEGER NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS clear_todo_snooze
+AFTER UPDATE OF archived, trashed ON notes
+WHEN NEW.archived = 1 OR NEW.trashed = 1
+BEGIN
+  DELETE FROM todo_snoozes WHERE note_id = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS untag_todo
+AFTER DELETE ON note_tags
+WHEN OLD.tag_id IN (SELECT id FROM tags WHERE name = 'TODO' COLLATE NOCASE)
+BEGIN
+  DELETE FROM todo_snoozes WHERE note_id = OLD.note_id;
+END;
+
 -- Media
 CREATE TABLE IF NOT EXISTS media (
   id         TEXT PRIMARY KEY,

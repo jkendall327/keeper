@@ -54,9 +54,6 @@
         loading.removeAttribute('aria-label');
         loading.append(retry);
       }, 15000);
-      if ('serviceWorker' in navigator && window.isSecureContext) {
-        navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Keeper service worker', error));
-      }
     </script>
   </body>
 </html>

@@ -55,6 +55,10 @@ New items leave In sight after seven days by default. Change the default for fut
 
 The new tab page shows all five slots in one row. Scroll sideways on narrow screens. The inbox groups In sight notes below pins. A note that's also pinned appears once, with the pins.
 
+Use **TODO** in the sidebar to add tasks, or give any note the TODO tag. On a new tab, click **+** beside TODO or type `todo: buy milk`. Tasks never expire or take up an In sight slot. Up to three appear at a time. The first two places prioritize overdue reminders and those due within 24 hours. The remaining places rotate every two hours.
+
+Select a task to open its note. The clock hides it from new tabs until 9 AM tomorrow without moving its reminder. Checking it off archives the note and silences its reminder. Undo or unarchive to reopen it. Cleanup leaves open TODOs alone.
+
 Paste an image into the new tab page, drop files on it or use the photo button. Add an optional caption and press Enter. Images submitted together share one slot. Keeper saves image files locally, including animated GIFs. Click a saved image to enlarge it.
 
 When a copied image includes a still frame and a recognizable GIF link, Keeper uses the link so the animation plays. That depends on the original site staying available. For a local copy, drop the original GIF file onto the page. A still frame alone can't be animated.
@@ -63,14 +67,15 @@ Reload the unpacked Keeper extension after updating. Right-click a page, link, s
 
 The quick note popup can pin a note, keep it in sight, or do both. The image context menu can keep an image in sight by linking to its source. Drop the picture file into Keeper if you want a local copy. When all five places are taken, dismiss a note on the new tab page before retrying an extension capture.
 
-For address bar capture, add two search engines in Settings → Search. Leave their suggestion URLs blank. Pick unused nicknames and try a harmless example first to confirm Vivaldi selects Keeper.
+For address bar capture, add search engines in Settings → Search. Leave their suggestion URLs blank. Pick unused nicknames and try a harmless example first to confirm Vivaldi selects Keeper.
 
 | Nickname | Search URL | Result |
 | --- | --- | --- |
 | `k` | `http://127.0.0.1:3001/share#text=%s` | Save to the inbox |
 | `k!` (or `kp`) | `http://127.0.0.1:3001/share#pin=1&text=%s` | Save pinned |
+| `kt` | `http://127.0.0.1:3001/share#todo=1&text=%s` | Save as a TODO |
 
-Type the nickname, a space and the note, then press Enter. The tab opens Keeper and returns to the inbox after saving. These shortcuts use the existing share route and work independently of the extension.
+Type the nickname, a space and the note, then press Enter. The tab opens Keeper’s inbox or TODO view after saving. These shortcuts use the existing share route and work independently of the extension.
 
 ## Running as a service
 

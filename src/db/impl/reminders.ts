@@ -8,6 +8,10 @@ import type {
 import { toNoteId } from "../types.ts";
 import type { SqlRow } from "../sqlite-db.ts";
 import type { KeeperDBContext } from "./context.ts";
+import { TODO_IDS } from "./todos.ts";
+
+// Preserve reminder details for Undo, but keep completed tasks quiet.
+const REMINDABLE = `n.trashed = 0 AND (n.archived = 0 OR n.id NOT IN (${TODO_IDS}))`;
 
 const LOCAL_DATE_TIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
@@ -92,7 +96,7 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
         `SELECT r.*
          FROM reminders r
          JOIN notes n ON n.id = r.note_id
-         WHERE n.trashed = 0
+         WHERE ${REMINDABLE}
          ORDER BY
            CASE
              WHEN r.surfaced_at_utc_ms IS NOT NULL AND r.acknowledged_at_utc_ms IS NULL THEN 0
@@ -129,7 +133,7 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
         `SELECT COUNT(*) AS count
          FROM reminders r
          JOIN notes n ON n.id = r.note_id
-         WHERE n.trashed = 0
+         WHERE ${REMINDABLE}
            AND r.surfaced_at_utc_ms IS NOT NULL
            AND r.acknowledged_at_utc_ms IS NULL`,
       )[0];
@@ -180,7 +184,7 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
           `SELECT COUNT(*) AS count
            FROM reminders r
            JOIN notes n ON n.id = r.note_id
-           WHERE n.trashed = 0
+           WHERE ${REMINDABLE}
              AND r.surfaced_at_utc_ms IS NULL
              AND r.due_at_utc_ms <= ?`,
           [currentTimeUtcMs],
@@ -193,8 +197,8 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
              WHERE surfaced_at_utc_ms IS NULL
                AND due_at_utc_ms <= ?
                AND EXISTS (
-                 SELECT 1 FROM notes
-                 WHERE notes.id = reminders.note_id AND notes.trashed = 0
+                 SELECT 1 FROM notes n
+                 WHERE n.id = reminders.note_id AND ${REMINDABLE}
                )`,
             [currentTimeUtcMs, currentTimeUtcMs],
           );
@@ -213,7 +217,7 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
           `SELECT COUNT(*) AS count
            FROM reminders r
            JOIN notes n ON n.id = r.note_id
-           WHERE n.trashed = 0
+           WHERE ${REMINDABLE}
              AND r.surfaced_at_utc_ms IS NOT NULL
              AND r.acknowledged_at_utc_ms IS NULL`,
         )[0];
@@ -225,8 +229,8 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
              WHERE surfaced_at_utc_ms IS NOT NULL
                AND acknowledged_at_utc_ms IS NULL
                AND EXISTS (
-                 SELECT 1 FROM notes
-                 WHERE notes.id = reminders.note_id AND notes.trashed = 0
+                 SELECT 1 FROM notes n
+                 WHERE n.id = reminders.note_id AND ${REMINDABLE}
                )`,
             [currentTimeUtcMs],
           );
@@ -241,7 +245,7 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
         `SELECT MIN(r.due_at_utc_ms) AS due_at_utc_ms
          FROM reminders r
          JOIN notes n ON n.id = r.note_id
-         WHERE n.trashed = 0 AND r.surfaced_at_utc_ms IS NULL`,
+         WHERE ${REMINDABLE} AND r.surfaced_at_utc_ms IS NULL`,
       )[0];
       if (row === undefined) return Promise.resolve(null);
       return Promise.resolve(nullableNumber(row, "due_at_utc_ms"));

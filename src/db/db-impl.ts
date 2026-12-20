@@ -11,6 +11,7 @@ import { createNoteMethods } from "./impl/notes.ts";
 import { createSearchMethods } from "./impl/search.ts";
 import { createSmartViewMethods } from "./impl/smart-views.ts";
 import { createTagMethods } from "./impl/tags.ts";
+import { createTodoMethods } from "./impl/todos.ts";
 import { createTrashMethods } from "./impl/trash.ts";
 
 export type { KeeperDBDeps } from "./impl/context.ts";
@@ -23,6 +24,7 @@ export function createKeeperDB(deps: KeeperDBDeps): KeeperDB {
 
   return {
     ...notes,
+    ...createTodoMethods(ctx),
     ...createTagMethods(ctx, notes.getNote),
     ...createSearchMethods(ctx),
     ...createTrashMethods(ctx),

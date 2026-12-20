@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/png" sizes="128x128" href="/icons/favicon.png" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <title>In sight · Keeper</title>
+    <!-- Match the two same-origin fetches so startup overlaps script loading. -->
+    <link rel="preload" as="fetch" crossorigin href="/api/in-sight" />
+    <link rel="preload" as="fetch" crossorigin href="/api/todos" />
+    <style>
+      :root { background: light-dark(#f8f9fc, #16171e); }
+      #keeper-startup-loading { position: fixed; inset: 0; display: grid; place-items: center; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div id="keeper-startup-loading" role="status" aria-label="Loading Keeper">
+        <a id="keeper-retry" href="/new-tab" hidden>Reload Keeper</a>
+      </div>
+    </div>
+    <script type="module" src="/src/new-tab.tsx"></script>
+    <script>
+      setTimeout(() => document.getElementById('keeper-retry')?.removeAttribute('hidden'), 15000);
+    </script>
+  </body>
+</html>

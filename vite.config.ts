@@ -8,6 +8,7 @@ export default defineConfig({
   define: appMetadataDefines(),
   build: {
     rolldownOptions: {
+      input: ["index.html", "new-tab.html"],
       checks: {
         pluginTimings: false,
       },

@@ -1,8 +1,13 @@
 import { useContext, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SightContext, useSight, type Change, type Sight } from '../hooks/useSight.ts';
+import { NewTabTodos, TodoProvider } from './Todos.tsx';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { keeperKeys } from '../hooks/keeper-keys.ts';
+import { useKeeperServices } from '../services.ts';
+import type { NoteDraft } from '../db/db-client.ts';
 import { ImagePicker } from './ImagePicker.tsx';
 import { useDraftImages } from '../hooks/useDraftImages.ts';
-import { SIGHT_LIMIT, type NoteId, type SightNote } from '../db/types.ts';
+import { TODO_TAG, SIGHT_LIMIT, type NoteId, type SightNote } from '../db/types.ts';
 import { Icon } from './Icon.tsx';
 import { MarkdownPreview } from './MarkdownPreview.tsx';
 import { clipboardImages } from '../utils/clipboard-images.ts';
@@ -146,6 +151,8 @@ function SightContent({ note }: { note: SightNote }) {
   );
 }
 
+const TODO_PREFIX = /^\s*todo:\s*/i;
+
 function SightPage() {
   const sight = useContext(SightContext);
   const [body, setBody] = useState('');
@@ -154,8 +161,34 @@ function SightPage() {
   const [dragging, setDragging] = useState(false);
   const caption = useRef<HTMLInputElement>(null);
 
+  const { client } = useKeeperServices();
+  const cache = useQueryClient();
+  const todo = TODO_PREFIX.test(body);
+  const text = body.replace(TODO_PREFIX, '');
+  const createTodo = useMutation({
+    networkMode: 'always',
+    mutationFn: (input: NoteDraft) => client.notes.create({ ...input, initialTagNames: [TODO_TAG] }),
+    onSuccess: async () => {
+      clearDraft();
+      await cache.invalidateQueries({ queryKey: keeperKeys.todos });
+    },
+  });
+
+  const resetTodo = createTodo.reset;
+  useEffect(() => {
+    if (!createTodo.isSuccess) return;
+    const timer = window.setTimeout(resetTodo, 3000);
+    return () => { window.clearTimeout(timer); };
+  }, [createTodo.isSuccess, resetTodo]);
+
+  function clearDraft() {
+    setBody('');
+    setPinned(false);
+    draft.clear();
+  }
+
   function attach(files: (File | string)[]) {
-    if (sight === null || sight.busy || sight.replacement !== null) return;
+    if (sight === null || sight.busy || createTodo.isPending || sight.replacement !== null) return;
     if (draft.attach(files)) caption.current?.focus();
   }
 
@@ -174,8 +207,10 @@ function SightPage() {
   }, []);
 
   if (sight === null) return null;
-  const { notes, busy, ready, apply } = sight;
-  const canSave = ready && !busy && (body.trim() !== '' || draft.images.length > 0);
+  const { notes, ready, apply } = sight;
+  const busy = sight.busy || createTodo.isPending;
+  const submitLabel = todo ? 'Add TODO' : 'Keep in sight';
+  const canSave = (todo || ready) && !busy && (text.trim() !== '' || draft.images.length > 0);
   return (
     <main className={styles.page} data-dragging={dragging}
       onDragOver={event => {
@@ -214,25 +249,30 @@ function SightPage() {
             </li>
           ))}
         </ul>
+        <NewTabTodos busy={busy} add={() => {
+          if (!todo) setBody(`todo: ${body}`);
+          caption.current?.focus();
+        }} />
         <form className={styles.capture} onSubmit={event => {
           event.preventDefault();
           if (!canSave) return;
-          apply({
-            action: 'create', pinned, ...draft.withCaption(body),
-            saved: () => { setBody(''); setPinned(false); draft.clear(); },
-          });
+          const input = { pinned, ...draft.withCaption(text) };
+          if (todo) createTodo.mutate(input);
+          else apply({ action: 'create', ...input, saved: clearDraft });
         }}>
           <ImagePicker draft={draft} disabled={busy} onPick={attach} />
           <input ref={caption} placeholder="Add a thought…" aria-label="Add a thought" value={body} readOnly={busy}
-            onChange={event => { setBody(event.target.value); }} />
+            onChange={event => { if (!createTodo.isIdle) resetTodo(); setBody(event.target.value); }} />
           <button type="button" title="Pin in Keeper" aria-label="Pin in Keeper" aria-pressed={pinned} disabled={busy}
             onClick={() => { setPinned(!pinned); }}>
             <Icon name="push_pin" size={20} className={pinned ? styles.active : ''} />
           </button>
-          <button type="submit" disabled={!canSave} title="Keep in sight" aria-label="Keep in sight">
+          <button type="submit" disabled={!canSave} title={submitLabel} aria-label={submitLabel}>
             <Icon name="arrow_upward" size={20} />
           </button>
         </form>
+        {createTodo.isSuccess && <p role="status" className={styles.saved}>Saved to TODO</p>}
+        {createTodo.isError && <p role="alert" className={styles.imageError}>Couldn’t save TODO. Try again.</p>}
         {draft.error !== '' && <p role="alert" className={styles.imageError}>{draft.error}</p>}
       </div>
     </main>
@@ -240,5 +280,5 @@ function SightPage() {
 }
 
 export function NewTab() {
-  return <SightProvider newTab><SightPage /></SightProvider>;
+  return <TodoProvider><SightProvider newTab><SightPage /></SightProvider></TodoProvider>;
 }

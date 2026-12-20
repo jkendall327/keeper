@@ -458,6 +458,10 @@ describe('Streaming', () => {
 
 function localKeeperClient(db: KeeperDB): KeeperClient {
   return {
+    todos: {
+      preview: () => db.getTodoPreview(Date.now()),
+      update: async (id, change) => { await db.updateTodo(id, change); },
+    },
     sight: {
       list: () => db.getInSight(),
       keep: (id, replaceId, autoExpire) => db.keepInSight(id, replaceId, autoExpire),

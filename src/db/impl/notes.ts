@@ -1,3 +1,4 @@
+import { TODO_IDS } from "./todos.ts";
 import { containsUrl } from "../url-detect.ts";
 import { SIGHT_DURATION_MS, SIGHT_LIMIT, SightConflict, toNoteId } from "../types.ts";
 import type {
@@ -217,6 +218,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
          SET archived = 1
          WHERE archived = 0
            AND trashed = 0
+           AND id NOT IN (${TODO_IDS})
            AND EXISTS (
              SELECT 1 FROM note_tags WHERE note_tags.note_id = notes.id
            )

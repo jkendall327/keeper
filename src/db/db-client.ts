@@ -15,6 +15,8 @@ import type {
   ReminderWithNote,
   SearchResult,
   SightNote,
+  TodoPreview,
+  TodoChange,
   StoreMediaInput,
   SetReminderInput,
   Tag,
@@ -36,6 +38,10 @@ interface SearchRequestOptions extends RequestOptions {
 }
 
 export interface KeeperClient {
+  todos: {
+    preview(options?: RequestOptions): Promise<TodoPreview>;
+    update(id: NoteId, change: TodoChange): Promise<void>;
+  };
   sight: {
     list(options?: RequestOptions): Promise<SightNote[]>;
     keep(id: NoteId, replaceId?: NoteId, autoExpire?: boolean): Promise<void>;
@@ -147,6 +153,10 @@ function withSignal(options?: RequestOptions): RequestInit | undefined {
 
 export function createHttpClient(fetchFn: FetchFn = (...args) => globalThis.fetch(...args)): KeeperClient {
   return {
+    todos: {
+      preview: (options) => fetchJson<TodoPreview>(fetchFn, '/api/todos', withSignal(options)),
+      update: (id, change) => fetchVoid(fetchFn, `/api/todos/${id}`, jsonOpts('PUT', change)),
+    },
     sight: {
       list: (options) => fetchJson<SightNote[]>(fetchFn, '/api/in-sight', withSignal(options)),
       keep: (id, replaceId, autoExpire) => fetchVoid(fetchFn, `/api/in-sight/${id}`, jsonOpts('PUT', { replaceId, autoExpire })),

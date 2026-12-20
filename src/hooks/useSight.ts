@@ -1,7 +1,7 @@
 import { createContext, useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { SIGHT_LIMIT, type NoteId } from '../db/types.ts';
-import { keeperKeys } from './useKeeperQuery.ts';
+import { keeperKeys } from './keeper-keys.ts';
 import { useKeeperServices } from '../services.ts';
 
 export type Change =
@@ -25,13 +25,20 @@ export function useSight(newTab: boolean) {
   const nextExpiry = Math.min(...notes.map(note => note.expiresAt ?? Infinity));
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
+    // React Query pauses background polling. Pause the local countdown too.
     const tick = () => { setNow(Date.now()); };
-    const untilExpiry = Math.max(0, nextExpiry - Date.now());
-    const timer = window.setTimeout(tick, newTab ? Math.min(60_000, untilExpiry) : untilExpiry);
-    document.addEventListener('visibilitychange', tick);
+    const delay = Math.max(0, nextExpiry - Date.now());
+    const timer = document.visibilityState === 'hidden'
+      ? undefined
+      : window.setTimeout(tick, newTab ? Math.min(60_000, delay) : delay);
+    const visibilityChanged = () => {
+      if (document.visibilityState === 'hidden') window.clearTimeout(timer);
+      else tick();
+    };
+    document.addEventListener('visibilitychange', visibilityChanged);
     return () => {
       window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', tick);
+      document.removeEventListener('visibilitychange', visibilityChanged);
     };
   }, [newTab, nextExpiry, now]);
   const mutation = useMutation({

@@ -124,4 +124,11 @@ sudo loginctl enable-linger $USER
 npm run dev        # starts both the API server and Vite dev server
 npm run dev:vite   # Vite only (frontend)
 npm run server     # API server only
+npm run verify     # production build, lint and all tests
 ```
+
+`npm run verify` generates CSS types, then runs TypeScript, Vite, ESLint and Vitest in parallel.
+It writes the production bundle to `.scratch/verify-dist` so the running service keeps serving its own assets.
+After merging into local `main`, run `systemctl --user restart keeper.service` and check the inbox.
+Startup runs `npm run build` and reuses the TypeScript and React compiler caches in `node_modules/.tmp`.
+Vite still bundles the current revision on every restart.

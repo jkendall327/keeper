@@ -10,6 +10,7 @@
     "dev:vite": "vite",
     "build": "npm run css-types:build && tsc -b && vite build",
     "lint": "eslint .",
+    "verify": "npm run css-types:build && concurrently -n types,bundle,lint,test \"tsc -b\" \"vite build --outDir .scratch/verify-dist\" \"npm:lint\" \"npm:test\"",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

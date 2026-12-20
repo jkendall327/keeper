@@ -1,24 +1,37 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
-import react, { reactCompilerPreset } from "@vitejs/plugin-react";
-import babel from "@rolldown/plugin-babel";
+import react from "@vitejs/plugin-react";
+import { reactCompiler } from "./react-compiler.ts";
 import { appMetadataDefines } from "./app-metadata.ts";
 
 export default defineConfig({
   define: appMetadataDefines(),
   plugins: [
     react(),
-    babel({
-      presets: [reactCompilerPreset()],
-    }),
+    reactCompiler("test"),
   ],
   test: {
-    include: [
-      "src/**/__tests__/**/*.test.ts",
-      "src/**/__tests__/**/*.test.tsx",
-      "server/**/__tests__/**/*.test.ts",
+    maxWorkers: Math.min(8, availableParallelism()),
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "node",
+          include: ["{server,src/db}/**/__tests__/**/*.test.ts"],
+          environment: "node",
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "web",
+          include: ["src/**/__tests__/**/*.test.{ts,tsx}"],
+          exclude: ["src/db/**/__tests__/**/*.test.ts"],
+          environment: "happy-dom",
+          setupFiles: ["./src/__tests__/setup.ts"],
+        },
+      },
     ],
-    environment: "happy-dom",
-    setupFiles: ["./src/__tests__/setup.ts"],
     testTimeout: 15000,
     sequence: {
       concurrent: false,

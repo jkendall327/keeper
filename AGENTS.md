@@ -34,7 +34,7 @@ Don't use effects just to make state match props; reconsider the state strategy.
 
 `npm run dev` — starts dev server (requires COOP/COEP headers, configured in vite.config.ts)
 
-Run `npm run build`, `npm test` and `npm run lint` to verify your work.
+Run `npm run verify` for the production build, `npm test` and `npm run lint` in parallel. It builds into `.scratch/verify-dist` and leaves the running service's assets alone.
 
 You can assume I'm running the app in the background, so you don't need to start it for me.
 

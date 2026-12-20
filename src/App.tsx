@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Navigate,
   Outlet,
@@ -26,6 +26,8 @@ import { useKeeperRouteState } from './hooks/useKeeperRouteState.ts';
 import { useWebShareTarget } from './hooks/useWebShareTarget.ts';
 import { TodoProvider } from './components/Todos.tsx';
 import { NewTab, SightProvider } from './components/InSight.tsx';
+import { SightContext } from './hooks/useSight.ts';
+import { groupNotes } from './components/note-groups.ts';
 import { AppHeader } from './components/AppHeader.tsx';
 import { LoadingIndicator } from './components/LoadingIndicator.tsx';
 import { AppLayout } from './components/app/AppLayout.tsx';
@@ -85,6 +87,11 @@ function KeeperContent() {
   const isChatView = activeFilter.type === 'chat';
   const isTrashView = activeFilter.type === 'trash';
   const displayedNotes = useDisplayedNotes(activeFilter, searchQuery, reminderEntries);
+  const sight = useContext(SightContext);
+  const [sightCollapsed, setSightCollapsed] = useState(false);
+  const inbox = activeFilter.type === 'all' && searchQuery.trim() === '';
+  const preserveOrder = activeFilter.type === 'duplicates' || activeFilter.type === 'reminders';
+  const groups = groupNotes(displayedNotes, preserveOrder, inbox ? sight?.notes : undefined, sightCollapsed);
   const remindersByNoteId = useMemo(
     () => reminderEntries.length === 0
       ? EMPTY_REMINDER_MAP
@@ -117,7 +124,7 @@ function KeeperContent() {
     cleanupArchiveTaggedEnabled: appSettings.cleanupArchiveTaggedEnabled,
     cleanupAutoTagRulesEnabled: appSettings.cleanupAutoTagRulesEnabled,
     deleteNotes: noteMutations.deleteNotes,
-    displayedNotes,
+    displayedNotes: groups.ordered,
     isTrashView,
     restoreNotes: noteMutations.restoreNotes,
     trashNotes: noteMutations.trashNotes,
@@ -186,7 +193,8 @@ function KeeperContent() {
               <NotesPanel
                 key={filterKey(activeFilter)}
                 searchInputRef={searchInputRef}
-                displayedNotes={displayedNotes}
+                groups={groups}
+                onToggleSight={() => { setSightCollapsed(collapsed => !collapsed); }}
                 remindersByNoteId={remindersByNoteId}
                 selectedNoteIds={selectedNoteIds}
                 setSelectedNoteIds={setSelectedNoteIds}

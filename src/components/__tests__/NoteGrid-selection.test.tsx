@@ -48,7 +48,7 @@ function setup(size: number, overrides: Partial<ComponentProps<typeof NoteGrid>>
     addTag: vi.fn().mockResolvedValue(undefined), removeTag: vi.fn().mockResolvedValue(undefined),
   };
   const props = {
-    groups: groupNotes(notes), remindersByNoteId: reminders, allTags: [], onSelect: vi.fn(), noteCommands: commands,
+    groups: groupNotes(notes), onToggleSight: vi.fn(), remindersByNoteId: reminders, allTags: [], onSelect: vi.fn(), noteCommands: commands,
     selectedNoteIds: new Set<ReturnType<typeof toNoteId>>(), onBulkSelect, onClearSelection,
     showLinkPreviews: false, isMobile: false, ...overrides,
   };

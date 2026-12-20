@@ -3,14 +3,15 @@ import type { NoteId, NoteWithTags, SightNote } from '../db/types.ts';
 export interface NoteGroups {
   pinned: NoteWithTags[];
   inSight: NoteWithTags[];
+  sightCollapsed: boolean;
   regular: NoteWithTags[];
   archived: NoteWithTags[];
   ordered: NoteWithTags[];
 }
 
 // The grid, range selection and modal navigation share a single display order.
-export function groupNotes(notes: NoteWithTags[], preserveOrder = false, sight: SightNote[] = []): NoteGroups {
-  if (preserveOrder) return { pinned: [], inSight: [], regular: notes, archived: [], ordered: notes };
+export function groupNotes(notes: NoteWithTags[], preserveOrder = false, sight: SightNote[] = [], sightCollapsed = false): NoteGroups {
+  if (preserveOrder) return { pinned: [], inSight: [], sightCollapsed: false, regular: notes, archived: [], ordered: notes };
   const pinned: NoteWithTags[] = [];
   const regular: NoteWithTags[] = [];
   const archived: NoteWithTags[] = [];
@@ -23,5 +24,6 @@ export function groupNotes(notes: NoteWithTags[], preserveOrder = false, sight: 
   }
   // Map retains the slot order from the new tab page.
   const inSight = [...slots.values()].filter(note => note !== undefined);
-  return { pinned, inSight, regular, archived, ordered: [...pinned, ...inSight, ...regular, ...archived] };
+  const ordered = [...pinned, ...(sightCollapsed ? [] : inSight), ...regular, ...archived];
+  return { pinned, inSight, sightCollapsed, regular, archived, ordered };
 }

@@ -36,7 +36,7 @@ function renderGrid(size: number) {
   };
   const grid = (notes: NoteWithTags[]) => (
     <NoteGrid
-      groups={groupNotes(notes)} remindersByNoteId={new Map()} allTags={[]} onSelect={vi.fn()} noteCommands={commands}
+      groups={groupNotes(notes)} onToggleSight={vi.fn()} remindersByNoteId={new Map()} allTags={[]} onSelect={vi.fn()} noteCommands={commands}
       selectedNoteIds={new Set()} onBulkSelect={vi.fn()} onClearSelection={vi.fn()}
       showLinkPreviews={false} isMobile={false}
     />

@@ -1,4 +1,5 @@
 declare const styles: {
+  readonly "chevron": string;
   readonly "content": string;
   readonly "divider": string;
   readonly "grid": string;

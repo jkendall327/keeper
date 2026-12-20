@@ -63,19 +63,34 @@
 }
 
 .sightHeading {
-  display: flex;
-  gap: 8px;
-  align-items: center;
   font-size: 0.85rem;
   font-weight: 500;
-  margin: 20px 0 14px;
+  margin: 12px 0 6px;
   color: light-dark(#5158b8, #acafff);
 }
 
-.sightHeading::after {
+.sightHeading button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.sightHeading button[aria-expanded="true"] .chevron {
+  transform: rotate(90deg);
+}
+
+.sightHeading button::after {
   content: '';
   flex: 1;
   height: 2px;
   background: var(--color-border-soft);
-  margin-left: 6px;
+}
+
+.sightHeading button:hover::after {
+  background: currentColor;
 }

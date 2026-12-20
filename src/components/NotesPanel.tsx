@@ -1,12 +1,11 @@
-import { useCallback, useContext, useMemo, useRef, type RefObject } from 'react';
+import { useCallback, useMemo, useRef, type RefObject } from 'react';
 import { useQuickCaptureShortcut, useSearchFocusShortcut } from '../hooks/useAppShortcuts.ts';
 import { useKeeperRouteState } from '../hooks/useKeeperRouteState.ts';
 import { useNoteCommands } from '../hooks/useNoteCommands.ts';
 import { useNoteMutations, useTags } from '../hooks/useKeeperQuery.ts';
 import { Icon } from './Icon.tsx';
 import { TODO_TAG } from '../db/types.ts';
-import { SightContext } from '../hooks/useSight.ts';
-import { groupNotes } from './note-groups.ts';
+import type { NoteGroups } from './note-groups.ts';
 import { NoteGrid } from './NoteGrid.tsx';
 import { NoteModalHost, type NoteModalHostHandle } from './NoteModalHost.tsx';
 import { QuickAdd } from './QuickAdd.tsx';
@@ -16,7 +15,8 @@ import styles from './NotesPanel.module.css';
 
 interface NotesPanelProps {
   searchInputRef: RefObject<HTMLInputElement | null>;
-  displayedNotes: NoteWithTags[];
+  groups: NoteGroups;
+  onToggleSight: () => void;
   remindersByNoteId: ReadonlyMap<NoteId, Reminder>;
   selectedNoteIds: Set<NoteId>;
   setSelectedNoteIds: React.Dispatch<React.SetStateAction<Set<NoteId>>>;
@@ -30,7 +30,8 @@ interface NotesPanelProps {
 
 export function NotesPanel({
   searchInputRef,
-  displayedNotes,
+  groups,
+  onToggleSight,
   remindersByNoteId,
   selectedNoteIds,
   setSelectedNoteIds,
@@ -100,10 +101,7 @@ export function NotesPanel({
     clearSelection();
     navigateToFilter({ type: 'tag', tagId: tag.id, tagName: tag.name }, true);
   };
-  const preserveOrder = activeFilter.type === 'duplicates' || isRemindersView;
-  const sight = useContext(SightContext);
-  const inbox = activeFilter.type === 'all' && searchQuery.trim() === '';
-  const groups = groupNotes(displayedNotes, preserveOrder, inbox ? sight?.notes : undefined);
+  const displayedNotes = groups.ordered;
 
   const topContent = useMemo(() => (
     <>
@@ -135,6 +133,7 @@ export function NotesPanel({
     <>
       <NoteGrid
         groups={groups}
+        onToggleSight={onToggleSight}
         searchQuery={searchQuery}
         substringSearch={isRemindersView || isTodoView}
         onTagSelect={handleTagSelect}
@@ -150,7 +149,7 @@ export function NotesPanel({
         isTrashView={isTrashView}
         topContent={topContent}
       />
-      {displayedNotes.length === 0 && searchQuery.trim() === '' && activeFilter.type === 'all' && (
+      {displayedNotes.length === 0 && groups.inSight.length === 0 && searchQuery.trim() === '' && activeFilter.type === 'all' && (
         <div className={styles.emptyState} data-testid="notes-empty-state">
           <Icon name="sticky_note_2" size={48} />
           <p className={styles.emptyStateText}>No notes yet</p>

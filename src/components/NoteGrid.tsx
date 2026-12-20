@@ -12,6 +12,7 @@ import styles from './NoteGrid.module.css';
 
 interface NoteGridProps {
   groups: NoteGroups;
+  onToggleSight: () => void;
   remindersByNoteId: ReadonlyMap<NoteId, Reminder>;
   allTags: Tag[];
   searchQuery?: string;
@@ -29,7 +30,7 @@ interface NoteGridProps {
 }
 
 export const NoteGrid = memo(function NoteGrid({
-  groups, remindersByNoteId, allTags, onSelect, noteCommands, selectedNoteIds, onBulkSelect, onClearSelection,
+  groups, onToggleSight, remindersByNoteId, allTags, onSelect, noteCommands, selectedNoteIds, onBulkSelect, onClearSelection,
   showLinkPreviews, isMobile, isTrashView, topContent, searchQuery = '', substringSearch = false, onTagSelect,
 }: NoteGridProps) {
   const layoutReadersRef = useRef(new Map<string, FindNotesInBounds>());
@@ -57,7 +58,7 @@ export const NoteGrid = memo(function NoteGrid({
 
   const lastClickedRef = useRef<NoteId | null>(null);
 
-  const { pinned, inSight, regular, archived, ordered: flatNotes } = groups;
+  const { pinned, inSight, sightCollapsed, regular, archived, ordered: flatNotes } = groups;
   // Read the order through a ref so click handlers, and therefore every card,
   // stay unchanged when a note is added or refreshed.
   const flatNotesRef = useRef(flatNotes);
@@ -183,12 +184,15 @@ export const NoteGrid = memo(function NoteGrid({
         {inSight.length > 0 && (
           <section aria-labelledby="in-sight-heading">
             <h2 id="in-sight-heading" className={styles.sightHeading}>
-              <Icon name="visibility" size={18} /> In sight
+              <button type="button" aria-expanded={!sightCollapsed} onClick={onToggleSight}>
+                <Icon name="visibility" size={18} /> In sight
+                <Icon name="chevron_right" size={18} className={styles.chevron} />
+              </button>
             </h2>
-            {renderGroup('in-sight', inSight)}
+            {!sightCollapsed && renderGroup('in-sight', inSight)}
           </section>
         )}
-        {(pinned.length > 0 || inSight.length > 0) && regular.length > 0 && (
+        {(inSight.length > 0 ? !sightCollapsed : pinned.length > 0) && regular.length > 0 && (
           <div className={styles.divider} />
         )}
         {regular.length > 0 && renderGroup('regular', regular)}
@@ -210,6 +214,7 @@ function noteGridPropsEqual(previous: NoteGridProps, next: NoteGridProps) {
     previous.searchQuery === next.searchQuery &&
     previous.onTagSelect === next.onTagSelect &&
     previous.groups === next.groups &&
+    previous.onToggleSight === next.onToggleSight &&
     previous.remindersByNoteId === next.remindersByNoteId &&
     previous.allTags === next.allTags &&
     previous.onSelect === next.onSelect &&

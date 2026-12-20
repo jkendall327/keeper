@@ -14,6 +14,8 @@ import type { KeeperDBContext } from "./context.ts";
 
 export function createNoteMethods(ctx: KeeperDBContext): Pick<
   KeeperDB,
+  | "createMobileNote"
+  | "getMobileNotes"
   | "createNote"
   | "getNote"
   | "getInSight"
@@ -62,6 +64,55 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       [id, timed ? time + SIGHT_DURATION_MS : null]);
   }
 
+  function insert(id: NoteId, input: CreateNoteInput, images: NewMedia[]): NoteWithTags {
+    const title = input.title ?? "";
+    const body = images.length === 0 ? input.body : [
+      input.body,
+      ...images.map(image => `![Image](media://${image.id})`),
+    ].filter(part => part !== "").join("\n\n");
+    const hasLinks = containsUrl(body) ? 1 : 0;
+    const timestamp = now();
+    const initialTagNames = Array.from(
+      new Set((input.initialTagNames ?? []).map((name) => name.trim()).filter((name) => name !== "")),
+    );
+
+    return db.transaction(() => {
+      db.run(
+        `INSERT INTO notes (id, title, body, has_links, pinned, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [id, title, body, hasLinks, input.pinned === true ? 1 : 0, timestamp, timestamp],
+      );
+      if (input.inSight === true) keepInSight(id, input.replaceSightId);
+
+      for (const image of images) {
+        db.run(
+          "INSERT INTO media (id, note_id, mime_type, filename, created_at) VALUES (?, ?, ?, ?, ?)",
+          [image.id, id, image.mime_type, image.filename, timestamp],
+        );
+      }
+
+      for (const tagName of initialTagNames) {
+        const tagId = ctx.ensureTag(tagName);
+        db.run(
+          "INSERT OR IGNORE INTO note_tags (note_id, tag_id) VALUES (?, ?)",
+          [id, tagId],
+        );
+      }
+      syncNoteLinks(id, body);
+      return withTags({
+        id,
+        title,
+        body,
+        has_links: hasLinks === 1,
+        pinned: input.pinned === true,
+        archived: false,
+        trashed: false,
+        created_at: timestamp,
+        updated_at: timestamp,
+      });
+    });
+  }
+
   return {
     getInSight() {
       const rows = db.query(
@@ -84,58 +135,38 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       return Promise.resolve();
     },
 
-    createNote(input: CreateNoteInput, images: NewMedia[] = []): Promise<NoteWithTags> {
-      const id = toNoteId(generateId());
-      const title = input.title ?? "";
-      const body = images.length === 0 ? input.body : [
-        input.body,
-        ...images.map(image => `![Image](media://${image.id})`),
-      ].filter(part => part !== "").join("\n\n");
-      const hasLinks = containsUrl(body) ? 1 : 0;
-      const timestamp = now();
-      const initialTagNames = Array.from(
-        new Set((input.initialTagNames ?? []).map((name) => name.trim()).filter((name) => name !== "")),
-      );
+    createNote(input, images = []) {
+      return Promise.resolve(insert(toNoteId(generateId()), input, images));
+    },
 
-      const insertNote = () => {
-        db.run(
-          `INSERT INTO notes (id, title, body, has_links, pinned, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [id, title, body, hasLinks, input.pinned === true ? 1 : 0, timestamp, timestamp],
-        );
-        if (input.inSight === true) keepInSight(id, input.replaceSightId);
-
-        for (const image of images) {
-          db.run(
-            "INSERT INTO media (id, note_id, mime_type, filename, created_at) VALUES (?, ?, ?, ?, ?)",
-            [image.id, id, image.mime_type, image.filename, timestamp],
-          );
-        }
-
-        for (const tagName of initialTagNames) {
-          const tagId = ctx.ensureTag(tagName);
-          db.run(
-            "INSERT OR IGNORE INTO note_tags (note_id, tag_id) VALUES (?, ?)",
-            [id, tagId],
-          );
-        }
-        syncNoteLinks(id, body);
-      };
-
+    createMobileNote(id, fingerprint, input, images) {
       return Promise.resolve(db.transaction(() => {
-        insertNote();
-        return withTags({
-          id,
-          title,
-          body,
-          has_links: hasLinks === 1,
-          pinned: input.pinned === true,
-          archived: false,
-          trashed: false,
-          created_at: timestamp,
-          updated_at: timestamp,
-        });
+        const receipt = db.query("SELECT fingerprint FROM mobile_captures WHERE id = ?", [id])[0];
+        if (receipt !== undefined) return receipt["fingerprint"] === fingerprint ? "duplicate" : "conflict";
+        if (db.query("SELECT 1 FROM notes WHERE id = ?", [id]).length > 0) return "conflict";
+        insert(id, input, images);
+        db.run("INSERT INTO mobile_captures (id, fingerprint) VALUES (?, ?)", [id, fingerprint]);
+        return "created";
       }));
+    },
+
+    getMobileNotes() {
+      // One consistent snapshot including archived notes, without link previews or media bytes.
+      const rows = db.query(
+        `SELECT n.id, n.title, n.body, n.archived, n.pinned, n.updated_at,
+           (SELECT json_group_array(t.name) FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
+            WHERE nt.note_id = n.id) AS tags
+         FROM notes n WHERE n.trashed = 0 ORDER BY n.updated_at DESC, n.rowid DESC`,
+      );
+      return Promise.resolve(rows.map(row => ({
+        id: toNoteId(ctx.rowString(row, "id")),
+        title: ctx.rowString(row, "title"),
+        body: ctx.rowString(row, "body"),
+        archived: ctx.rowSqliteBool(row, "archived"),
+        pinned: ctx.rowSqliteBool(row, "pinned"),
+        updated_at: ctx.rowString(row, "updated_at"),
+        tags: JSON.parse(ctx.rowString(row, "tags")) as string[],
+      })));
     },
 
     getNote,

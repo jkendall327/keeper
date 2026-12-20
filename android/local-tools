@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Use a checkout-local SDK and caches, separate from the machine's Android environment.
+set -eu
+cd "$(dirname "$0")"
+tools="$(cd ../.scratch/android-tools && pwd)"
+export JAVA_HOME="$tools/jdk" ANDROID_HOME="$tools/sdk" ANDROID_USER_HOME="$tools/user"
+export GRADLE_USER_HOME="$tools/gradle-home" TMPDIR="$tools"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd" TMP="$TMPDIR" TEMP="$TMPDIR" ANDROID_TMP="$TMPDIR"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$tools/gradle-8.11.1/bin:$PATH"
+export JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$TMPDIR -XX:ActiveProcessorCount=2 -XX:-UsePerfData"
+exec nice -n 14 "$@"

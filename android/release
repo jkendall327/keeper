@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Build and sign with the existing local release key. Never silently replace a lost key.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+dir="$HOME/.local/share/keeper-android"
+test -f "$dir/keeper.p12" && test -f "$dir/signing.pass" || { echo "Missing local signing key" >&2; exit 1; }
+timeout 420s android/local-tools gradle :app:assembleRelease --console=plain
+signer=../.scratch/android-tools/sdk/build-tools/35.0.0/apksigner
+apk=app/build/outputs/apk/release
+timeout 60s android/local-tools "$signer" sign --ks "$dir/keeper.p12" --ks-pass "file:$dir/signing.pass" \
+    --out "$dir/keeper.new.apk" "$apk/app-release-unsigned.apk"
+timeout 30s android/local-tools "$signer" verify --verbose "$dir/keeper.new.apk"
+mv "$dir/keeper.new.apk" "$dir/keeper.apk"
+cp "$dir/keeper.apk" "android/$apk/keeper.apk"

@@ -39,6 +39,12 @@ CREATE TABLE IF NOT EXISTS notes (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Keep a receipt after deletion so a lost upload acknowledgement cannot resurrect a note.
+CREATE TABLE IF NOT EXISTS mobile_captures (
+  id TEXT PRIMARY KEY,
+  fingerprint TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_notes_has_links ON notes(has_links);
 CREATE INDEX IF NOT EXISTS idx_notes_created_at ON notes(created_at);
 CREATE INDEX IF NOT EXISTS idx_notes_pinned ON notes(pinned);

@@ -7,6 +7,7 @@ import { createSqliteAdapter } from "./sqlite-adapter.ts";
 import { bufferToArrayBuffer, createMediaHandler } from "./media-handler.ts";
 import { registerRoutes } from "./routes.ts";
 import { createKeeperDB } from "../src/db/db-impl.ts";
+import { createMobileServer } from "./mobile.ts";
 import { formatSqliteTimestamp } from "../src/db/timestamps.ts";
 import { randomUUID } from "node:crypto";
 import { createBackupService } from "./backup-service.ts";
@@ -63,7 +64,13 @@ keeperDb.getMedia = async (id: string) => {
 };
 
 // Register API routes
-registerRoutes(app, keeperDb, media, backup, system);
+const mobile = process.env["KEEPER_MOBILE_KEY_FILE"] === undefined
+  ? undefined
+  : await createMobileServer(
+      process.env["KEEPER_MOBILE_KEY_FILE"], process.env["KEEPER_MOBILE_APK_FILE"],
+      process.env["KEEPER_MOBILE_PEERS"]?.split(","),
+    );
+registerRoutes(app, keeperDb, media, backup, system, mobile);
 
 // Serve built frontend
 const distDir = join(import.meta.dirname, "..", "dist");
@@ -92,3 +99,4 @@ app.setNotFoundHandler(async (req, reply) => {
 });
 
 await app.listen({ host: "127.0.0.1", port });
+if (mobile !== undefined) await mobile.listen({ host: "127.0.0.1", port: 3002 });

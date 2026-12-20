@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Run in a private terminal on the Keeper host.
+fold -w 4 "$HOME/.local/share/keeper-android/mobile.key" | paste -sd ' ' -

@@ -101,6 +101,11 @@ ${SIGHT_SCHEMA_SQL}
     name: "snooze TODOs on the new tab page",
     up: (db) => { db.execRaw(SCHEMA_SQL); },
   },
+  {
+    version: 9,
+    name: "retry-safe mobile captures",
+    up: (db) => { db.execRaw(SCHEMA_SQL); },
+  },
 ];
 
 export const CURRENT_SCHEMA_VERSION =

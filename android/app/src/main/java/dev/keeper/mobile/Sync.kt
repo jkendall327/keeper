@@ -1,0 +1,171 @@
+package dev.keeper.mobile
+
+import android.app.Application
+import android.content.Context
+import androidx.work.*
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+data class Connection(val url: String, val key: String) {
+    val valid: Boolean get() {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        return parsed.isHttps && parsed.username.isEmpty() && parsed.password.isEmpty() &&
+            parsed.encodedPath == "/" && parsed.query == null && parsed.fragment == null &&
+            key.matches(Regex("[A-Za-z0-9_-]{22,128}"))
+    }
+}
+
+class KeeperApp : Application(), ImageLoaderFactory {
+    val store by lazy { Store(this) }
+    val settings by lazy { getSharedPreferences("pairing", MODE_PRIVATE) }
+    val status = MutableStateFlow<String?>(null)
+    val lock = Any()
+    fun connection() = Connection(settings.getString("origin", BuildConfig.DEFAULT_ORIGIN).orEmpty(),
+        settings.getString("token", "").orEmpty())
+
+    override fun newImageLoader() = ImageLoader.Builder(this).components {
+        if (android.os.Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory())
+        else add(GifDecoder.Factory())
+    }.build()
+
+    override fun onCreate() {
+        super.onCreate()
+        if (connection().valid) periodic()
+    }
+
+    fun periodic() {
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork("refresh", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SyncWorker>(1, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build())
+    }
+
+    fun sync() {
+        if (!connection().valid) return
+        WorkManager.getInstance(this).enqueueUniqueWork("sync", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<SyncWorker>().setBackoffCriteria(BackoffPolicy.EXPONENTIAL,
+                20, TimeUnit.SECONDS).build())
+    }
+}
+
+class ApiFailure(val code: Int) : IOException()
+
+class SyncEngine(private val store: Store, private val connection: Connection) {
+    companion object {
+        private val client = OkHttpClient.Builder()
+            .followRedirects(false).followSslRedirects(false)
+            .connectTimeout(12, TimeUnit.SECONDS).callTimeout(120, TimeUnit.SECONDS).build()
+    }
+
+    private fun request(path: String) = Request.Builder()
+        .url("${connection.url}/api/mobile/$path")
+        .header("Authorization", "Bearer ${connection.key}")
+
+    private fun upload(note: Note) {
+        val fields = JSONObject().put("title", note.title).put("body", note.body)
+            .put("todo", note.todo).put("pinned", note.pinned).toString()
+        val body = if (note.files.isEmpty()) fields.toRequestBody("application/json".toMediaType())
+        else MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+            addFormDataPart("note", fields)
+            for (name in note.files) {
+                val file = File(store.mediaDir, name)
+                val mime = imageTypes.entries.first { it.value == file.extension }.key
+                addFormDataPart("image", name, file.asRequestBody(mime.toMediaType()))
+            }
+        }.build()
+        client.newCall(request("notes/${note.id}").put(body).build()).execute().use { response ->
+            if (!response.isSuccessful) throw ApiFailure(response.code)
+            require(JSONObject(response.body!!.string()).getString("id") == note.id)
+        }
+    }
+
+    fun run(stopped: () -> Boolean = { false }) {
+        val uploaded = mutableListOf<Note>()
+        var rejected: ApiFailure? = null
+        for (note in store.notes(pendingOnly = true).asReversed()) {
+            if (stopped()) return
+            try {
+                upload(note)
+                uploaded.add(note)
+            } catch (e: ApiFailure) {
+                if (e.code !in listOf(400, 409, 413, 415, 422)) throw e
+                rejected = e // One rejected capture must not block other notes.
+            }
+        }
+        val get = request("notes")
+        if (uploaded.isEmpty()) store.etag()?.let { get.header("If-None-Match", it) }
+        client.newCall(get.build()).execute().use { response ->
+            if (response.code != 304) {
+                if (!response.isSuccessful) throw ApiFailure(response.code)
+                val data = JSONObject(response.body!!.string())
+                require(data.getInt("version") == 1)
+                val notes = data.getJSONArray("notes")
+                val snapshot = List(notes.length()) { Note.fromServer(notes.getJSONObject(it)) }
+                if (stopped()) return
+                store.reconcile(snapshot, uploaded, response.header("ETag"))
+            }
+        }
+        val ids = store.notes().flatMap { it.mediaIds }.toSet()
+        store.mediaDir.listFiles()?.filter { it.extension.isEmpty() && it.name !in ids }?.forEach { it.delete() }
+        for (id in ids) {
+            if (stopped()) return
+            val file = File(store.mediaDir, id)
+            if (file.exists()) continue
+            client.newCall(request("media/$id").build()).execute().use { response ->
+                if (response.isSuccessful) {
+                    val part = File(store.mediaDir, "$id.part")
+                    try {
+                        response.body!!.byteStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+                        check(part.renameTo(file))
+                        store.mediaChanges.update { it + 1 }
+                    } finally { part.delete() }
+                } else if (response.code != 404) throw ApiFailure(response.code)
+            }
+        }
+        rejected?.let { throw it }
+    }
+}
+
+class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        val app = applicationContext as KeeperApp
+        return synchronized(app.lock) {
+            val connection = app.connection()
+            if (isStopped || !connection.valid) return@synchronized Result.success()
+            app.status.value = "Syncing…"
+            try {
+                SyncEngine(app.store, connection).run { isStopped }
+                if (!isStopped) {
+                    app.settings.edit().putLong("last", System.currentTimeMillis()).apply()
+                    app.status.value = null
+                }
+                Result.success()
+            } catch (e: Exception) {
+                val code = (e as? ApiFailure)?.code
+                app.status.value = when (code) {
+                    401 -> "Check pairing key"
+                    403 -> "Device not allowed"
+                    400, 409, 413, 415, 422 -> "Upload rejected ($code) · saved on phone"
+                    else -> "Sync paused · will retry"
+                }
+                if (code != null && code in 400..499 && code !in listOf(408, 429)) Result.failure()
+                else Result.retry()
+            }
+        }
+    }
+}

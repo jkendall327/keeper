@@ -14,6 +14,7 @@ import { createEventBroadcaster } from "./events.ts";
 import { createLinkMetadataQueue } from "./link-preview-queue.ts";
 import type { BackupService } from "./backup-service.ts";
 import type { SystemStatusService } from "./system-status.ts";
+import { registerMobileRoutes } from "./mobile.ts";
 import { createReminderScheduler } from "./reminder-scheduler.ts";
 
 export function registerRoutes(
@@ -22,6 +23,7 @@ export function registerRoutes(
   media: MediaHandler,
   backup?: BackupService,
   system?: SystemStatusService,
+  mobile?: FastifyInstance,
 ): void {
   const { broadcast, registerEventRoutes } = createEventBroadcaster();
   const linkMetadataQueue = createLinkMetadataQueue({
@@ -42,6 +44,12 @@ export function registerRoutes(
   reminderScheduler.start();
 
   registerEventRoutes(app);
+  if (mobile !== undefined) {
+    registerMobileRoutes(mobile, db, media, (body) => {
+      broadcast("refresh");
+      void linkMetadataQueue.enqueueFromBody(body);
+    });
+  }
 
   // ── Health & status ───────────────────────
 

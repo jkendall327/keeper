@@ -1,0 +1,57 @@
+# Keeper for Android
+
+A native Android 8+ companion for one Keeper server. Capture text, links and images, mark a new note as pinned or TODO, and search or read saved notes offline. Editing, deleting and managing existing notes still happen in desktop Keeper.
+
+## Install and use
+
+1. Connect the phone to Tailscale. In Firefox, open `https://<keeper-host>.<tailnet>.ts.net/keeper.apk`. Install the signed package. If you temporarily allowed Firefox to install unknown apps, turn that permission back off.
+2. Run `android/pair` from the project root in a private terminal on the server computer. In Keeper, tap **Connect to Keeper**. Check the HTTPS host and type the key. Spaces are optional. This is a reusable credential. Keep it private.
+3. Wait for the first sync before relying on the offline copy. Open a note to read it. Search applies to the selected list, including Archive when selected.
+4. Long-press the Keeper launcher icon for **New note**. From Firefox or Photos, use **Share → Keeper**, review the draft and tap **Save**. Up to 12 images can be attached per note, with a combined limit of 50 MiB. Supported formats are JPEG, PNG, GIF, WebP, BMP and AVIF. Display support depends on the Android version.
+
+Saved notes marked **On phone only** survive a restart. Don't uninstall or clear app data with pending notes. The app requests sync after saving, when opened, on manual refresh and roughly hourly as Android permits. The host must be awake, both user services running and the phone connected to the tailnet for sync. Background work can be delayed. Tap refresh after reconnecting for an immediate attempt.
+
+## How sync works
+
+The phone stores notes in app-private SQLite and copies shared images into private storage before reporting success. A pending row acts as the upload queue. The server accepts creates with a client-generated UUID. It atomically writes the note, attachment metadata and a receipt. An identical retry returns the same ID, including after a desktop deletion. Different content for that UUID returns HTTP 409 and remains on the phone.
+
+A versioned snapshot contains all non-trashed notes, including archived ones and tag names. The phone replaces the synced rows in one transaction, preserving pending writes made during the request. Unchanged snapshots use ETags. Referenced images are cached separately and require a completed download to work offline. A server-side deletion disappears from the phone on the next successful refresh. This cache is not a backup.
+
+The app stores the pairing key in private preferences. Android backup is disabled and no external analytics or hosted sync service is used. The phone's lock and Android app isolation protect this local copy. Shared links use Keeper's existing desktop link preview behavior.
+
+## Server setup
+
+The mobile listener is optional. Configure the following environment variables on the existing Keeper service and restart it.
+
+- `KEEPER_MOBILE_KEY_FILE` enables the listener on `127.0.0.1:3002`. Point it at a private file containing a random base64url or hex token of 22–128 characters. The local pairing helper reads `~/.local/share/keeper-android/mobile.key`.
+- `KEEPER_MOBILE_PEERS` is a comma-separated list of the phone's Tailscale IPv4 and IPv6 addresses without spaces. Set it before serving the installer. If omitted, every peer that can reach the listener can download the APK. All data routes always require the key.
+- `KEEPER_MOBILE_APK_FILE` optionally serves the signed APK from `/keeper.apk`. The key is never included in the APK.
+
+Use Tailscale Serve with HTTPS at the origin root, pointing only to port 3002. Keep the desktop service on localhost. The peer check trusts Serve to replace X-Forwarded-For and assumes a trusted local machine. Do not enable Funnel. Recheck the allowed IPs if the phone is removed and re-enrolled.
+
+On this host the userspace daemon is `keeper-tailscale.service`, with configuration for Keeper in `~/.config/systemd/user/keeper.service.d/mobile.conf`. Inspect or stop the private HTTPS proxy with the local CLI.
+
+```sh
+ts="$HOME/.local/share/keeper-tailscale/tailscale"
+socket="$XDG_RUNTIME_DIR/keeper-tailscale/tailscaled.sock"
+"$ts" --socket="$socket" serve status
+# To stop serving
+"$ts" --socket="$socket" serve --https=443 off
+# To resume
+"$ts" --socket="$socket" serve --bg --https=443 http://127.0.0.1:3002
+```
+
+To revoke a lost phone, remove it from the tailnet, rotate the key file with a fresh random token, and restart Keeper. Revocation cannot erase the phone's existing offline copy.
+
+## Build and update
+
+A standard setup uses JDK 17 or 21, Android SDK platform 35 and build tools 35.0.0. From this directory run `./gradlew :app:assembleDebug :app:testDebugUnitTest`. The test suite uses SQLite under Robolectric and a local HTTP test server. A debug package has a different signature from a release package. Use an emulator for debug work.
+
+On the configured host, from the repository root, use the checkout-local tools in the ignored `.scratch/android-tools` directory.
+
+```sh
+android/local-tools gradle :app:assembleDebug :app:testDebugUnitTest
+KEEPER_ORIGIN=https://keeper.example.ts.net android/release
+```
+
+Replace the placeholder host with the HTTPS name before running the release command. The origin is optional for a generic build. The helper signs and verifies the APK, then replaces `~/.local/share/keeper-android/keeper.apk`. Download it again on the Pixel and install over the existing app. Keep an encrypted backup of `keeper.p12` and `signing.pass` from the same directory. Future in-place updates require the same signing key.

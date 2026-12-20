@@ -16,11 +16,15 @@ Yeah. I have been running it in earnest and it's quite smooth (better than Googl
 
 It runs quite fast (all local so no big achievement) but I have spent a fair bit of time and tokens on polish and not-insane code.
 
-### Limitations
+### Android
 
-Keeper needs a connection to its server to load and save notes. The installed app can show a retry screen when the server is unreachable. It doesn't keep an offline copy of the inbox or queue uploads.
+The [native Android companion](android/README.md) can save notes and images offline, receive shares from Firefox, and search a local copy of the inbox and archive. It syncs with a dedicated private listener on the Keeper server.
 
-### Firefox on Android
+### Web app limitations
+
+The web app needs a connection to its server to load and save notes. The installed app can show a retry screen when the server is unreachable. It doesn't keep an offline copy of the inbox or queue uploads.
+
+### Installing the web app in Firefox on Android
 
 Keep the server bound to loopback. Use a private HTTPS address such as [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) pointing to `http://127.0.0.1:3001` at the root of a dedicated origin. Limit access to your own devices. Keeper has no login of its own.
 
@@ -28,7 +32,7 @@ Keep the server bound to loopback. Use a private HTTPS address such as [Tailscal
 2. Open Keeper from the home screen. In **Take a note**, paste text or use the photo button to choose images. Add an optional caption and tap the up arrow to save. Keep the draft open until the upload finishes.
 3. Open **In sight** from the sidebar for the same five slots as the desktop new tab page. You can also open a note and tap the eye.
 
-Firefox for Android [doesn't support receiving shares via the system Share menu](https://web-platform-dx.github.io/web-features-explorer/features/app-share-targets/). Paste links into Keeper or choose images from inside the app.
+The web app in Firefox for Android [doesn't support receiving shares via the system Share menu](https://web-platform-dx.github.io/web-features-explorer/features/app-share-targets/). Paste links into Keeper or choose images from inside the app.
 
 ## Features
 

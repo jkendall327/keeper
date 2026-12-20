@@ -1,0 +1,5 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="note" android:shortcutShortLabel="@string/new_note" android:icon="@mipmap/keeper">
+        <intent android:action="android.intent.action.CREATE_NOTE" android:targetPackage="dev.keeper.mobile" android:targetClass="dev.keeper.mobile.CaptureActivity"/>
+    </shortcut>
+</shortcuts>

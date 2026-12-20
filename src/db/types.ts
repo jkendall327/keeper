@@ -248,6 +248,8 @@ export interface SetReminderInput {
 // ── DB API contract ─────────────────────────────────────────
 
 export interface KeeperDB {
+  getMobileNotes(): Promise<(Pick<Note, "id" | "title" | "body" | "archived" | "pinned" | "updated_at"> & { tags: string[] })[]>;
+  createMobileNote(id: NoteId, fingerprint: string, input: CreateNoteInput, images: NewMedia[]): Promise<"created" | "duplicate" | "conflict">;
   // Notes CRUD
   createNote(input: CreateNoteInput, images?: NewMedia[]): Promise<NoteWithTags>;
   getNote(id: NoteId): Promise<NoteWithTags | null>;

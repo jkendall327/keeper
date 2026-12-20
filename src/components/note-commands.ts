@@ -1,7 +1,8 @@
-import type { NoteId, NoteWithTags, UpdateNoteInput } from '../db/types.ts';
+import type { CreateNoteInput, NoteId, NoteWithTags, UpdateNoteInput } from '../db/types.ts';
 
 export interface NoteCommands {
-  update: (input: UpdateNoteInput) => Promise<void>;
+  update: (input: UpdateNoteInput) => Promise<NoteWithTags>;
+  copy: (input: CreateNoteInput) => Promise<NoteWithTags>;
   delete: (id: NoteId) => Promise<unknown>;
   togglePin: (id: NoteId) => Promise<void>;
   archiveOrRestore: (id: NoteId) => Promise<void>;
@@ -11,6 +12,7 @@ export interface NoteCommands {
 
 interface BuildNoteCommandsOptions {
   isTrashView: boolean;
+  createNote: NoteCommands["copy"];
   updateNote: (input: UpdateNoteInput) => Promise<NoteWithTags>;
   deleteNote: (id: NoteId) => Promise<void>;
   togglePinNote: (id: NoteId) => Promise<NoteWithTags>;
@@ -23,6 +25,7 @@ interface BuildNoteCommandsOptions {
 
 export function buildNoteCommands({
   isTrashView,
+  createNote,
   updateNote,
   deleteNote,
   togglePinNote,
@@ -33,7 +36,8 @@ export function buildNoteCommands({
   removeTag,
 }: BuildNoteCommandsOptions): NoteCommands {
   return {
-    update: async (input) => { await updateNote(input); },
+    update: updateNote,
+    copy: createNote,
     delete: isTrashView
       ? async (id: NoteId) => {
           if (!window.confirm('Permanently delete this note? This cannot be undone.')) return false;

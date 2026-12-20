@@ -2,6 +2,9 @@ package dev.keeper.mobile
 
 import android.content.Intent
 import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -52,7 +55,19 @@ fun sharedDraft(intent: Intent): Draft {
     return Draft(title, body, images)
 }
 
-class CaptureActivity : ComponentActivity() {
+// Only this private entry point can reopen a local draft or edit an existing note.
+class EditActivity : CaptureActivity()
+
+open class CaptureActivity : ComponentActivity() {
+    private lateinit var draftId: String
+    private var base: Note? = null
+    private var restored: JSONObject? = null
+    private var finished = false
+    private var options: List<String> = emptyList()
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("draftId", draftId)
+        super.onSaveInstanceState(outState)
+    }
     private val app get() = application as KeeperApp
     private var busy by mutableStateOf(false)
     private var failure by mutableStateOf<String?>(null)
@@ -60,20 +75,41 @@ class CaptureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val draft = sharedDraft(intent)
-        setContent { KeeperTheme { ComposeNote(draft) } }
+        val privateEntry = this is EditActivity
+        draftId = savedInstanceState?.getString("draftId") ?: (if (privateEntry) intent.getStringExtra("draft") else null)
+            ?: UUID.randomUUID().toString()
+        restored = app.drafts.getString(draftId, null)?.let { JSONObject(it) }
+        val editId = if (privateEntry) intent.getStringExtra("edit") else null
+        lifecycleScope.launch {
+            val notes = withContext(Dispatchers.IO) {
+                val notes = app.store.notes()
+                options = (app.store.tagNames() + notes.flatMap { it.tags } + "TODO").distinct()
+                notes
+            }
+            base = restored?.optJSONObject("base")?.let { Note.fromServer(it) } ?: notes.find { it.id == editId }
+            if (editId != null && base == null) { finish(); return@launch }
+            val draft = base?.let { Draft(it.title, it.body, emptyList()) } ?: sharedDraft(intent)
+            setContent { KeeperTheme { ComposeNote(draft) } }
+        }
     }
 
-    private fun save(draft: Draft, todo: Boolean, pinned: Boolean) {
+    private fun save(draft: Draft, tags: List<String>, pinned: Boolean) {
         if (busy) return
         busy = true
         failure = null
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    app.store.capture(draft.body, draft.title, todo, pinned, draft.images)
-                    app.sync()
+                    val original = base
+                    if (original == null) app.store.capture(draft.body, draft.title, false, pinned, draft.images, tags)
+                    else {
+                        require(draft.body.toByteArray().size + draft.title.toByteArray().size < 750_000)
+                        app.store.edit(original, original.copy(title = draft.title, body = draft.body, tags = tags, pinned = pinned))
+                    }
                 }
+                finished = true
+                app.drafts.edit().remove(draftId).apply()
+                app.sync()
                 Toast.makeText(this@CaptureActivity, "Saved on phone", Toast.LENGTH_SHORT).show()
                 finish()
             } catch (e: Exception) {
@@ -86,11 +122,36 @@ class CaptureActivity : ComponentActivity() {
 
     @Composable
     private fun ComposeNote(draft: Draft) {
-        var body by rememberSaveable { mutableStateOf(draft.body) }
-        var title by rememberSaveable { mutableStateOf(draft.title) }
-        var todo by rememberSaveable { mutableStateOf(intent.getBooleanExtra("todo", false)) }
-        var pinned by rememberSaveable { mutableStateOf(false) }
-        var images by rememberSaveable { mutableStateOf(ArrayList(draft.images)) }
+        val initialTags = base?.tags ?: if (this is EditActivity)
+            intent.getStringArrayListExtra("tags").orEmpty() else emptyList()
+        var body by remember { mutableStateOf(restored?.optString("body") ?: draft.body) }
+        var title by remember { mutableStateOf(restored?.optString("title") ?: draft.title) }
+        var tags by remember { mutableStateOf(restored?.optJSONArray("tags")?.let(::strings) ?: initialTags) }
+        val todo = tags.any { it.equals("TODO", true) }
+        var tagDialog by rememberSaveable { mutableStateOf(false) }
+        var pinned by remember { mutableStateOf(restored?.optBoolean("pinned") ?: base?.pinned ?: false) }
+        var images by remember { mutableStateOf(restored?.optJSONArray("images")?.let { items ->
+            ArrayList(strings(items).map(Uri::parse))
+        } ?: ArrayList(draft.images)) }
+        val dirty = body != draft.body || title != draft.title || images != draft.images ||
+            tags != initialTags || pinned != (base?.pinned ?: false)
+        // SharedPreferences applies in memory immediately and flushes on activity stop.
+        LaunchedEffect(Unit) {
+            snapshotFlow {
+                JSONObject().put("body", body).put("title", title).put("tags", JSONArray(tags))
+                    .put("pinned", pinned).put("images", JSONArray(images.map { it.toString() }))
+                    .put("base", base?.json()).toString()
+            }.collect { value ->
+                if (!finished) {
+                    if (body.isBlank() && title.isBlank() && images.isEmpty() && base == null)
+                        app.drafts.edit().remove(draftId).apply()
+                    else if (base == null || restored != null || body != draft.body || title != draft.title ||
+                        tags != initialTags || pinned != base?.pinned)
+                        app.drafts.edit().putString(draftId, value).apply()
+                    else app.drafts.edit().remove(draftId).apply()
+                }
+            }
+        }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(12)) {
             images = ArrayList((images + it).distinct())
         }
@@ -98,11 +159,11 @@ class CaptureActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             if (draft.body.isEmpty() && draft.images.isEmpty()) focus.requestFocus()
         }
-        val enabled = !busy && (body.isNotBlank() || images.isNotEmpty())
+        val enabled = !busy && (body.isNotBlank() || images.isNotEmpty() || base?.files?.isNotEmpty() == true)
         var discard by remember { mutableStateOf(false) }
         val exit = {
             if (!busy) {
-                if (body != draft.body || title != draft.title || images != draft.images) discard = true
+                if (dirty || restored != null || (base == null && (body.isNotBlank() || images.isNotEmpty()))) discard = true
                 else finish()
             }
         }
@@ -111,8 +172,8 @@ class CaptureActivity : ComponentActivity() {
             Column(Modifier.padding(padding).padding(horizontal = 18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = exit, enabled = !busy) { Icon(Icons.Default.Close, "Cancel") }
-                    Text("New note", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    Button(enabled = enabled, onClick = { save(Draft(title, body, images), todo, pinned) }) {
+                    Text(if (base == null) "New note" else "Edit note", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    Button(enabled = enabled, onClick = { save(Draft(title, body, images), tags, pinned) }) {
                         Text(if (busy) "Saving…" else "Save")
                     }
                 }
@@ -135,20 +196,33 @@ class CaptureActivity : ComponentActivity() {
                             }
                         }
                     }
+                    if (tags.isNotEmpty()) Text(tags.joinToString("  ·  "), color = MaterialTheme.colorScheme.primary)
+                    if (restored != null && images.isNotEmpty()) Text("If an image is unavailable, remove it and select it again.")
                     failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
                 Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(todo, { todo = !todo }, label = { Text("TODO") }, enabled = !busy)
+                    AssistChip(onClick = { tagDialog = true }, label = {
+                        Text(if (tags.isEmpty()) "Tags" else "Tags (${tags.size})")
+                    }, enabled = !busy)
+                    FilterChip(todo, { tags = if (todo) tags.filterNot { it.equals("TODO", true) } else tags + "TODO" }, label = { Text("TODO") }, enabled = !busy)
                     FilterChip(pinned, { pinned = !pinned }, label = { Text("Pinned") }, enabled = !busy)
-                    AssistChip(onClick = {
+                    if (base == null) AssistChip(onClick = {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }, label = { Text("Add images") }, enabled = !busy)
                 }
             }
         }
+        if (tagDialog) TagPicker(options, tags, true, { tagDialog = false }) {
+            tags = it
+            tagDialog = false
+        }
         if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard this draft?") },
-            confirmButton = { TextButton(onClick = { finish() }) { Text("Discard") } },
-            dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep writing") } })
+            confirmButton = { TextButton(onClick = {
+                finished = true
+                app.drafts.edit().remove(draftId).apply()
+                finish()
+            }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { finish() }) { Text("Keep draft") } })
     }
 }

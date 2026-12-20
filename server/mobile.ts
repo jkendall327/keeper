@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import Fastify, { type FastifyInstance } from "fastify";
 import multipart from "@fastify/multipart";
-import { IMAGE_TYPES, MAX_IMAGE_BYTES, toNoteId, type KeeperDB } from "../src/db/types.ts";
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, toNoteId, type KeeperDB, type MobileState } from "../src/db/types.ts";
 import type { MediaHandler, StagedMedia } from "./media-handler.ts";
 
 // Tailscale Serve points only here. Never proxy the admin, backups or desktop APIs.
@@ -10,7 +10,7 @@ export async function createMobileServer(keyFile: string, apkFile?: string, allo
   const secret = (await readFile(keyFile, "utf8")).trim();
   if (!/^[A-Za-z0-9_-]{22,128}$/.test(secret)) throw new Error("Invalid mobile key file");
   const expected = Buffer.from(`Bearer ${secret}`);
-  const app = Fastify();
+  const app = Fastify({ bodyLimit: 4 * 1024 * 1024 });
   app.addHook("onRequest", async (req, reply) => {
     // Only trust Serve on the loopback listener. It replaces this header with the peer IP.
     const source = req.headers["x-forwarded-for"];
@@ -37,14 +37,48 @@ export async function createMobileServer(keyFile: string, apkFile?: string, allo
   return app;
 }
 
+function validTags(tags: unknown): tags is string[] {
+  return Array.isArray(tags) && tags.length <= 512 &&
+    tags.every(name => typeof name === "string" && name.trim() !== "" && name.length <= 512);
+}
+
+function validState(value: unknown): value is MobileState {
+  if (typeof value !== "object" || value === null) return false;
+  const note = value as Partial<MobileState>;
+  return typeof note.id === "string" && typeof note.body === "string" && typeof note.title === "string" &&
+    typeof note.archived === "boolean" && typeof note.trashed === "boolean" && typeof note.pinned === "boolean" &&
+    typeof note.revision === "number" && Number.isSafeInteger(note.revision) && note.revision >= 0 && validTags(note.tags);
+}
+
 export function registerMobileRoutes(app: FastifyInstance, db: KeeperDB, media: MediaHandler, saved: (body: string) => void) {
-  app.get("/api/mobile/notes", async (req, reply) => {
-    const snapshot = JSON.stringify({ version: 1, notes: await db.getMobileNotes() });
+  app.get<{ Querystring: { version?: string } }>("/api/mobile/notes", async (req, reply) => {
+    // Older clients must never display trashed notes as inbox items.
+    const modern = req.query.version === "2";
+    const snapshot = JSON.stringify(modern ? {
+      version: 2, notes: await db.getMobileNotes(true),
+      tags: (await db.getAllTags()).map(tag => tag.name),
+      sight: (await db.getInSight()).map(note => ({ id: note.id, expires: note.expiresAt })),
+    } : { version: 1, notes: await db.getMobileNotes() });
     const etag = `"${createHash("sha256").update(snapshot).digest("hex")}"`;
     reply.header("ETag", etag).header("Cache-Control", "private, no-cache");
     if (req.headers["if-none-match"] === etag) return reply.code(304).send();
     return reply.type("application/json").send(snapshot);
   });
+
+  app.put<{ Params: { operation: string }; Body: { base?: unknown; next?: unknown } | null }>(
+    "/api/mobile/edits/:operation", async (req, reply) => {
+      const { base, next } = req.body ?? {};
+      if (!/^[0-9a-f-]{36}$/.test(req.params.operation) || !validState(base) || !validState(next) ||
+          base.id !== next.id || (base.body !== next.body && next.body.trim() === "")) {
+        return reply.code(400).send({ error: "Invalid edit" });
+      }
+      const fingerprint = createHash("sha256").update(JSON.stringify([base, next])).digest("hex");
+      const result = await db.applyMobileEdit(req.params.operation, fingerprint, base, next);
+      if (result === "conflict") return reply.code(409).send({ error: "Review changes" });
+      if (result === "applied") saved(base.body === next.body ? "" : next.body);
+      return { id: base.id };
+    },
+  );
 
   app.get<{ Params: { id: string } }>("/api/mobile/media/:id", async (req, reply) => {
     const image = await media.serveMedia(req.params.id);
@@ -83,14 +117,15 @@ export function registerMobileRoutes(app: FastifyInstance, db: KeeperDB, media: 
           staged.push(await media.stageImage(part.mimetype, data));
         }
       }
-      const input = fields as { body?: unknown; title?: unknown; todo?: unknown; pinned?: unknown } | null;
+      const input = fields as { body?: unknown; title?: unknown; todo?: unknown; pinned?: unknown; tags?: unknown } | null;
       if (typeof input?.body !== "string" || (input.body.trim() === "" && staged.length === 0) ||
-          (input.title !== undefined && typeof input.title !== "string")) {
+          (input.title !== undefined && typeof input.title !== "string") ||
+          (input.tags !== undefined && !validTags(input.tags))) {
         return await reply.code(400).send({ error: "Invalid capture" });
       }
       const capture = {
         title: input.title ?? "", body: input.body, pinned: input.pinned === true,
-        initialTagNames: input.todo === true ? ["TODO"] : [],
+        initialTagNames: input.tags ?? (input.todo === true ? ["TODO"] : []),
       };
       const fingerprint = createHash("sha256").update(JSON.stringify([capture, images])).digest("hex");
       const result = await db.createMobileNote(toNoteId(id), fingerprint, capture, staged.map(file => file.image));

@@ -1,6 +1,6 @@
 import { TODO_IDS } from "./todos.ts";
 import { containsUrl } from "../url-detect.ts";
-import { SIGHT_DURATION_MS, SIGHT_LIMIT, SightConflict, toNoteId } from "../types.ts";
+import { RevisionConflict, SIGHT_DURATION_MS, SIGHT_LIMIT, SightConflict, toNoteId } from "../types.ts";
 import type {
   CreateNoteInput,
   KeeperDB,
@@ -16,6 +16,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
   KeeperDB,
   | "createMobileNote"
   | "getMobileNotes"
+  | "applyMobileEdit"
   | "createNote"
   | "getNote"
   | "getInSight"
@@ -64,6 +65,12 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       [id, timed ? time + SIGHT_DURATION_MS : null]);
   }
 
+  function writeText(id: NoteId, title: string, body: string) {
+    db.run("UPDATE notes SET title = ?, body = ?, has_links = ?, updated_at = ? WHERE id = ?",
+      [title, body, Number(containsUrl(body)), now(), id]);
+    syncNoteLinks(id, body);
+  }
+
   function insert(id: NoteId, input: CreateNoteInput, images: NewMedia[]): NoteWithTags {
     const title = input.title ?? "";
     const body = images.length === 0 ? input.body : [
@@ -101,6 +108,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       syncNoteLinks(id, body);
       return withTags({
         id,
+        revision: 1,
         title,
         body,
         has_links: hasLinks === 1,
@@ -150,18 +158,60 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       }));
     },
 
-    getMobileNotes() {
+    applyMobileEdit(operation, fingerprint, base, next) {
+      return Promise.resolve(db.transaction(() => {
+        const receiptId = "edit/" + operation;
+        const receipt = db.query("SELECT fingerprint FROM mobile_captures WHERE id = ?", [receiptId])[0];
+        if (receipt !== undefined) return receipt["fingerprint"] === fingerprint ? "duplicate" : "conflict";
+        const current = readNote(base.id);
+        if (current?.trashed !== base.trashed) return "conflict";
+        // Only merge independent changes. In particular a pin or a new tag never rewrites text.
+        const titleChanged = base.title !== next.title;
+        const bodyChanged = base.body !== next.body;
+        const trashChanged = base.trashed !== next.trashed;
+        if ((titleChanged && current.title !== base.title && current.title !== next.title) ||
+            (bodyChanged && current.body !== base.body && current.body !== next.body) ||
+            (trashChanged && (current.body !== base.body || current.title !== base.title))) return "conflict";
+        const title = titleChanged ? next.title : current.title;
+        const body = bodyChanged ? next.body : current.body;
+        if (title !== current.title || body !== current.body) {
+          writeText(base.id, title, body);
+        }
+        if (base.archived !== next.archived || base.pinned !== next.pinned || trashChanged) {
+          db.run("UPDATE notes SET pinned = ?, archived = ?, trashed = ? WHERE id = ?", [
+            Number(base.pinned === next.pinned ? current.pinned : next.pinned),
+            Number(base.archived === next.archived ? current.archived : next.archived),
+            Number(next.trashed), base.id,
+          ]);
+        }
+        for (const tag of base.tags) {
+          if (!next.tags.includes(tag)) db.run(
+            "DELETE FROM note_tags WHERE note_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)",
+            [base.id, tag]);
+        }
+        for (const tag of next.tags) {
+          if (!base.tags.includes(tag)) db.run("INSERT OR IGNORE INTO note_tags (note_id, tag_id) VALUES (?, ?)",
+            [base.id, ctx.ensureTag(tag)]);
+        }
+        db.run("INSERT INTO mobile_captures (id, fingerprint) VALUES (?, ?)", [receiptId, fingerprint]);
+        return "applied";
+      }));
+    },
+
+    getMobileNotes(includeTrash = false) {
       // One consistent snapshot including archived notes, without link previews or media bytes.
       const rows = db.query(
-        `SELECT n.id, n.title, n.body, n.archived, n.pinned, n.updated_at,
+        `SELECT n.id, n.title, n.body, n.archived, n.pinned, n.updated_at, n.revision, n.trashed,
            (SELECT json_group_array(t.name) FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
             WHERE nt.note_id = n.id) AS tags
-         FROM notes n WHERE n.trashed = 0 ORDER BY n.updated_at DESC, n.rowid DESC`,
+         FROM notes n WHERE n.trashed = 0 OR ? ORDER BY n.updated_at DESC, n.rowid DESC`, [Number(includeTrash)],
       );
       return Promise.resolve(rows.map(row => ({
         id: toNoteId(ctx.rowString(row, "id")),
         title: ctx.rowString(row, "title"),
         body: ctx.rowString(row, "body"),
+        revision: ctx.rowNumber(row, "revision"),
+        trashed: ctx.rowSqliteBool(row, "trashed"),
         archived: ctx.rowSqliteBool(row, "archived"),
         pinned: ctx.rowSqliteBool(row, "pinned"),
         updated_at: ctx.rowString(row, "updated_at"),
@@ -195,29 +245,16 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
     },
 
     async updateNote(input: UpdateNoteInput): Promise<NoteWithTags> {
-      const existing = readNote(input.id);
-      if (existing === null) throw new Error(`Note not found: ${String(input.id)}`);
-
-      const title = input.title ?? existing.title;
-      const body = input.body ?? existing.body;
-      const hasLinks = containsUrl(body) ? 1 : 0;
-      const timestamp = now();
-
-      db.transaction(() => {
-        db.run(
-          `UPDATE notes SET title = ?, body = ?, has_links = ?, updated_at = ?
-           WHERE id = ?`,
-          [title, body, hasLinks, timestamp, input.id],
-        );
-        syncNoteLinks(input.id, body);
-      });
-
-      return Promise.resolve(withTags({
-        ...existing,
-        title,
-        body,
-        has_links: hasLinks === 1,
-        updated_at: timestamp,
+      return Promise.resolve(db.transaction(() => {
+        const existing = readNote(input.id);
+        if (input.revision !== undefined && input.revision !== existing?.revision) {
+          throw new RevisionConflict(existing);
+        }
+        if (existing === null) throw new Error(`Note not found: ${String(input.id)}`);
+        writeText(input.id, input.title ?? existing.title, input.body ?? existing.body);
+        const updated = readNote(input.id);
+        if (updated === null) throw new Error("Note disappeared during update");
+        return updated;
       }));
     },
 

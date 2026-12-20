@@ -1,6 +1,6 @@
 # Keeper for Android
 
-A native Android 8+ companion for one Keeper server. Capture text, links and images, mark a new note as pinned or TODO, and search or read saved notes offline. Editing, deleting and managing existing notes still happen in desktop Keeper.
+A native Android 8+ companion for one Keeper server. Capture, read, edit and organize notes offline. Install updates over the existing app to retain pairing, drafts and the upload queue. Save outstanding work and reload open desktop tabs when upgrading the server so the desktop editor uses revision checks.
 
 ## Install and use
 
@@ -11,11 +11,21 @@ A native Android 8+ companion for one Keeper server. Capture text, links and ima
 
 Saved notes marked **On phone only** survive a restart. Don't uninstall or clear app data with pending notes. The app requests sync after saving, when opened, on manual refresh and roughly hourly as Android permits. The host must be awake, both user services running and the phone connected to the tailnet for sync. Background work can be delayed. Tap refresh after reconnecting for an immediate attempt.
 
+## Find and manage notes
+
+- Tap **Tags**, select one or more exact names and tap **Apply**. All selected tags must match. The first filter from Inbox opens **All notes** so archived matches appear too. Narrow it with search or another list. Tap a selected tag to remove it, or tap a tag inside a note to browse that tag.
+- New notes inherit the tags you are browsing. Use **Tags** in the editor or share sheet to create and assign tags. Use the pencil on a note to edit its title and Markdown. Tap a task checkbox to change that line, or **Complete TODO** to archive the entire task. Reopen it from Archive.
+- Scroll the list buttons horizontally for pinned notes, In sight, Archive, Trash and Unsynced. Restore a trashed note from its reader. Tap an image to zoom. New attachments can be added at capture time. Managing existing attachments, changing In sight slots, reminders, global tag administration and permanent deletion still use desktop Keeper.
+- The editor keeps text drafts on this phone until you save or discard them. Reopen them from **Drafts**. A shared image may require reselection if its source permission expires before you save. Saved images are copied into private storage.
+- Tap the pending count or **Unsynced** to see queued notes. If a note needs review, open it and compare the phone and server copies. **Keep both** creates a new note, **Use mine** retries against the reviewed server copy and **Discard my changes** drops the phone edits. A deleted note can be saved as a new note. Copies of Markdown retain references to existing media, so keep the original if you need those files.
+
 ## How sync works
 
 The phone stores notes in app-private SQLite and copies shared images into private storage before reporting success. A pending row acts as the upload queue. The server accepts creates with a client-generated UUID. It atomically writes the note, attachment metadata and a receipt. An identical retry returns the same ID, including after a desktop deletion. Different content for that UUID returns HTTP 409 and remains on the phone.
 
-A versioned snapshot contains all non-trashed notes, including archived ones and tag names. The phone replaces the synced rows in one transaction, preserving pending writes made during the request. Unchanged snapshots use ETags. Referenced images are cached separately and require a completed download to work offline. A server-side deletion disappears from the phone on the next successful refresh. This cache is not a backup.
+Each saved edit is queued separately with its original state, proposed state and a stable operation ID. The server checks the affected fields and stores a receipt in the same SQLite transaction as the write. Independent title, body and tag changes can merge. Conflicting edits stay on the phone for review. The desktop editor retains the revision it opened, even across background refreshes, and can save a conflicting draft as a copy.
+
+The version 2 snapshot includes the archive, trash, tag catalog and In sight deadlines. Older clients continue to receive a snapshot without trash. The phone replaces the synced rows in one transaction, preserving pending writes made during the request. Unchanged snapshots use ETags. Referenced images are cached separately and require a completed download to work offline. A server-side deletion disappears from the phone on the next successful refresh. This cache is not a backup.
 
 The app stores the pairing key in private preferences. Android backup is disabled and no external analytics or hosted sync service is used. The phone's lock and Android app isolation protect this local copy. Shared links use Keeper's existing desktop link preview behavior.
 
@@ -45,7 +55,7 @@ To revoke a lost phone, remove it from the tailnet, rotate the key file with a f
 
 ## Build and update
 
-A standard setup uses JDK 17 or 21, Android SDK platform 35 and build tools 35.0.0. From this directory run `./gradlew :app:assembleDebug :app:testDebugUnitTest`. The test suite uses SQLite under Robolectric and a local HTTP test server. A debug package has a different signature from a release package. Use an emulator for debug work.
+A standard setup uses JDK 17 or 21, Android SDK platform 35 and build tools 35.0.0. From this directory run `./gradlew :app:assembleDebug :app:testDebugUnitTest`. Run `npm ci` at the repository root before the Android tests on a fresh checkout. The tests use SQLite under Robolectric. The end-to-end sync test starts a local Node process with Keeper's real mobile routes and a disposable database on a random loopback port. A debug package has a different signature from a release package. Use an emulator for debug work.
 
 On the configured host, from the repository root, use the checkout-local tools in the ignored `.scratch/android-tools` directory.
 

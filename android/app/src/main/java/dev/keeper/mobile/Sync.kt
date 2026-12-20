@@ -16,6 +16,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -33,6 +34,7 @@ data class Connection(val url: String, val key: String) {
 class KeeperApp : Application(), ImageLoaderFactory {
     val store by lazy { Store(this) }
     val settings by lazy { getSharedPreferences("pairing", MODE_PRIVATE) }
+    val drafts by lazy { getSharedPreferences("drafts", MODE_PRIVATE) }
     val status = MutableStateFlow<String?>(null)
     val lock = Any()
     fun connection() = Connection(settings.getString("origin", BuildConfig.DEFAULT_ORIGIN).orEmpty(),
@@ -78,7 +80,7 @@ class SyncEngine(private val store: Store, private val connection: Connection) {
 
     private fun upload(note: Note) {
         val fields = JSONObject().put("title", note.title).put("body", note.body)
-            .put("todo", note.todo).put("pinned", note.pinned).toString()
+            .put("todo", note.todo).put("tags", JSONArray(note.tags)).put("pinned", note.pinned).toString()
         val body = if (note.files.isEmpty()) fields.toRequestBody("application/json".toMediaType())
         else MultipartBody.Builder().setType(MultipartBody.FORM).apply {
             addFormDataPart("note", fields)
@@ -94,32 +96,77 @@ class SyncEngine(private val store: Store, private val connection: Connection) {
         }
     }
 
+    private fun upload(change: Store.Change) {
+        val payload = JSONObject().put("base", change.base.json()).put("next", change.next.json())
+        val request = request("edits/${change.op}")
+            .put(payload.toString().toRequestBody("application/json".toMediaType())).build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw ApiFailure(response.code)
+            require(JSONObject(response.body!!.string()).getString("id") == change.next.id)
+        }
+    }
+
     fun run(stopped: () -> Boolean = { false }) {
+        // A second pass can send edits to newly created notes after their image IDs are known.
+        val created = syncNotes(stopped)
+        if (!stopped() && created.isNotEmpty() && store.edits().any { it.next.id in created }) syncNotes(stopped)
+        if (stopped()) return
+        downloadImages(stopped)
+        store.failures().values.firstOrNull()?.let { throw ApiFailure(it) }
+    }
+
+    private fun syncNotes(stopped: () -> Boolean): Set<String> {
         val uploaded = mutableListOf<Note>()
-        var rejected: ApiFailure? = null
-        for (note in store.notes(pendingOnly = true).asReversed()) {
-            if (stopped()) return
+        val applied = mutableListOf<Store.Change>()
+        val blocked = store.failures().keys.toMutableSet()
+        fun send(id: String, write: () -> Unit) {
+            if (id in blocked) return
             try {
-                upload(note)
-                uploaded.add(note)
+                write()
             } catch (e: ApiFailure) {
-                if (e.code !in listOf(400, 409, 413, 415, 422)) throw e
-                rejected = e // One rejected capture must not block other notes.
+                if (e.code !in listOf(400, 404, 409, 413, 415, 422)) throw e
+                store.reject(id, e.code)
+                blocked.add(id)
             }
         }
-        val get = request("notes")
-        if (uploaded.isEmpty()) store.etag()?.let { get.header("If-None-Match", it) }
+        // Snapshot the queue in this order so an edit concurrent with capture can't go first.
+        val edits = store.edits()
+        val captures = store.notes(pendingOnly = true).asReversed()
+        for (note in captures) {
+            if (stopped()) return emptySet()
+            send(note.id) { upload(note); uploaded.add(note) }
+            blocked.add(note.id)
+        }
+        for (change in edits) {
+            if (stopped()) return emptySet()
+            send(change.next.id) { upload(change); applied.add(change) }
+        }
+        val get = request("notes?version=2")
+        if (uploaded.isEmpty() && applied.isEmpty()) store.etag()?.let { get.header("If-None-Match", it) }
         client.newCall(get.build()).execute().use { response ->
             if (response.code != 304) {
                 if (!response.isSuccessful) throw ApiFailure(response.code)
                 val data = JSONObject(response.body!!.string())
-                require(data.getInt("version") == 1)
+                require(data.getInt("version") in 1..2)
+                val sight = data.optJSONArray("sight") ?: JSONArray()
+                val slots = (0 until sight.length()).associate {
+                    val row = sight.getJSONObject(it)
+                    row.getString("id") to row.optLong("expires", Long.MAX_VALUE)
+                }
                 val notes = data.getJSONArray("notes")
-                val snapshot = List(notes.length()) { Note.fromServer(notes.getJSONObject(it)) }
-                if (stopped()) return
-                store.reconcile(snapshot, uploaded, response.header("ETag"))
+                val snapshot = List(notes.length()) {
+                    val note = Note.fromServer(notes.getJSONObject(it))
+                    note.copy(sightUntil = slots[note.id])
+                }
+                if (stopped()) return emptySet()
+                store.reconcile(snapshot, uploaded, response.header("ETag"), applied,
+                    strings(data.optJSONArray("tags") ?: JSONArray()))
             }
         }
+        return uploaded.mapTo(hashSetOf()) { it.id }
+    }
+
+    private fun downloadImages(stopped: () -> Boolean) {
         val ids = store.notes().flatMap { it.mediaIds }.toSet()
         store.mediaDir.listFiles()?.filter { it.extension.isEmpty() && it.name !in ids }?.forEach { it.delete() }
         for (id in ids) {
@@ -137,7 +184,6 @@ class SyncEngine(private val store: Store, private val connection: Connection) {
                 } else if (response.code != 404) throw ApiFailure(response.code)
             }
         }
-        rejected?.let { throw it }
     }
 }
 
@@ -160,7 +206,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
                 app.status.value = when (code) {
                     401 -> "Check pairing key"
                     403 -> "Device not allowed"
-                    400, 409, 413, 415, 422 -> "Upload rejected ($code) · saved on phone"
+                    400, 404, 409, 413, 415, 422 -> "Review unsynced notes"
                     else -> "Sync paused · will retry"
                 }
                 if (code != null && code in 400..499 && code !in listOf(408, 429)) Result.failure()

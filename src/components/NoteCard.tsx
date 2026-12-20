@@ -78,7 +78,9 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
   };
 
   const handleCheckboxToggle = (newBody: string) => {
-    void noteCommands.update({ id: note.id, body: newBody });
+    void noteCommands.update({ id: note.id, body: newBody, revision: note.revision }).catch(() => {
+      window.alert('Could not update this checkbox. Refresh the note and try again.');
+    });
   };
 
   return (

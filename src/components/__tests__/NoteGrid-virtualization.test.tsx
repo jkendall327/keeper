@@ -32,7 +32,7 @@ function makeNote(id: string): NoteWithTags {
 
 function renderGrid(size: number) {
   const commands = {
-    update: vi.fn(), delete: vi.fn(), togglePin: vi.fn(), archiveOrRestore: vi.fn(), addTag: vi.fn(), removeTag: vi.fn(),
+    copy: vi.fn(), update: vi.fn(), delete: vi.fn(), togglePin: vi.fn(), archiveOrRestore: vi.fn(), addTag: vi.fn(), removeTag: vi.fn(),
   };
   const grid = (notes: NoteWithTags[]) => (
     <NoteGrid

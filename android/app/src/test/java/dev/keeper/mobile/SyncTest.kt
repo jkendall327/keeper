@@ -92,4 +92,83 @@ class SyncTest {
         assertEquals(409, assertThrows(ApiFailure::class.java) { engine.run() }.code)
         assertEquals(listOf(pending), store.notes(true))
     }
+    @Test fun filtersAreExactAndIncludeArchivedNotesWhenRequested() {
+        val recipe = capture("cats in the kitchen").copy(tags = listOf("food", "travel"), archived = true)
+        assertTrue(recipe.matches(Filter.All, "Kitchen", listOf("food", "travel")))
+        assertFalse(recipe.matches(Filter.All, "", listOf("cats")))
+        assertFalse(recipe.matches(Filter.All, "", listOf("food", "trav")))
+        assertFalse(recipe.matches(Filter.Inbox, "", listOf("food")))
+        assertTrue(recipe.matches(Filter.Archive, "", listOf("food")))
+        assertFalse(recipe.copy(trashed = true).matches(Filter.All, "", listOf("food")))
+    }
+
+    @Test(timeout = 45000) fun offlineEditsAgainstKeeperServer() {
+        val process = ProcessBuilder("node", "--import", "tsx", "server/__tests__/mobile-fixture.ts")
+            .directory(java.io.File("../..")).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        try {
+            val address = requireNotNull(process.inputStream.bufferedReader().readLine())
+            require(address.startsWith("http://127.0.0.1:"))
+            val sync = SyncEngine(store, Connection(address, "android-integration-test-key"))
+            val capture = store.capture("tea", "", false, false, emptyList(), listOf("food"))
+            store.edit(capture, capture.copy(body = "milk", tags = listOf("food", "TODO")))
+            sync.run()
+            val initial = store.notes().single()
+            assertEquals("milk", initial.body)
+            assertTrue(initial.todo)
+            assertFalse(initial.pending)
+            store.edit(initial, initial.copy(body = "coffee"))
+            store.close()
+            store = Store(context)
+            val resumed = SyncEngine(store, Connection(address, "android-integration-test-key"))
+            resumed.run()
+            assertEquals("coffee", store.notes().single().body)
+            store.edit(initial, initial.copy(body = "bread"))
+            assertEquals(409, assertThrows(ApiFailure::class.java) { resumed.run() }.code)
+            val conflict = store.notes().single()
+            assertEquals("bread", conflict.body)
+            val serverCopy = store.serverNote(initial.id)
+            assertEquals("coffee", serverCopy?.body)
+            store.resolve(conflict, serverCopy, Store.Resolution.BOTH)
+            resumed.run()
+            assertEquals(setOf("coffee", "bread"), store.notes().map { it.body }.toSet())
+            val a = store.notes().first()
+            store.edit(a, a.copy(archived = true, pinned = true))
+            resumed.run()
+            val done = store.notes().single { it.archived }
+            assertTrue(done.pinned)
+            store.edit(done, done.copy(trashed = true))
+            resumed.run()
+            val trashed = store.notes().single { it.trashed }
+            store.edit(trashed, trashed.copy(trashed = false))
+            resumed.run()
+            assertTrue(store.notes().none { it.trashed || it.pending })
+        } finally {
+            process.outputStream.close()
+            if (!process.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
+        }
+    }
+    @Test fun markdownKeepsTaskOffsetsAndIgnoresCode() {
+        val raw = "# Buy\n\n- [ ] tea\n- [x] tea\n\n```\n- [ ] code\n```\n\n3. one\n4. two"
+        val text = renderNote(raw, androidx.compose.ui.graphics.Color.Blue) {}
+        assertTrue(text.text.contains("☐  tea"))
+        assertTrue(text.text.contains("☑  tea"))
+        assertTrue(text.text.contains("- [ ] code"))
+        assertTrue(text.text.contains("4. two"))
+        val tasks = text.getLinkAnnotations(0, text.length).map { (it.item as androidx.compose.ui.text.LinkAnnotation.Clickable).tag }
+        assertEquals(listOf("task-${raw.indexOf("[ ]") + 1}", "task-${raw.indexOf("[x]") + 1}"), tasks)
+    }
+
+    @Test fun snapshotOnlyAcknowledgesTheExactEditsSent() {
+        val first = capture("before")
+        val original = first.copy(pending = false, revision = 1)
+        store.reconcile(listOf(original), listOf(first), null)
+        store.edit(original, original.copy(body = "one"))
+        val sent = store.edits()
+        val during = store.notes().single()
+        store.edit(during, during.copy(body = "two"))
+        store.reconcile(listOf(original.copy(body = "one", revision = 2)), emptyList(), "server", sent)
+        assertEquals("two", store.notes().single().body)
+        assertEquals("one", store.serverNote(first.id)?.body)
+        assertEquals(1, store.edits().size)
+    }
 }

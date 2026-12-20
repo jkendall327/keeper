@@ -12,7 +12,27 @@ export function toNoteIds(values: string[]): NoteId[] {
   return values.map(toNoteId);
 }
 
+export class RevisionConflict extends Error {
+  readonly current: NoteWithTags | null;
+  constructor(current: NoteWithTags | null) {
+    super("Note changed on another device");
+    this.current = current;
+  }
+}
+
+export interface MobileState {
+  id: NoteId;
+  revision: number;
+  title: string;
+  body: string;
+  tags: string[];
+  pinned: boolean;
+  archived: boolean;
+  trashed: boolean;
+}
+
 export interface Note {
+  revision?: number;
   id: NoteId;
   title: string;
   body: string;
@@ -227,6 +247,7 @@ export interface CreateNoteInput {
 }
 
 export interface UpdateNoteInput {
+  revision?: number | undefined;
   id: NoteId;
   title?: string;
   body?: string;
@@ -248,7 +269,8 @@ export interface SetReminderInput {
 // ── DB API contract ─────────────────────────────────────────
 
 export interface KeeperDB {
-  getMobileNotes(): Promise<(Pick<Note, "id" | "title" | "body" | "archived" | "pinned" | "updated_at"> & { tags: string[] })[]>;
+  getMobileNotes(includeTrash?: boolean): Promise<(MobileState & { updated_at: string })[]>;
+  applyMobileEdit(operation: string, fingerprint: string, base: MobileState, next: MobileState): Promise<"applied" | "duplicate" | "conflict">;
   createMobileNote(id: NoteId, fingerprint: string, input: CreateNoteInput, images: NewMedia[]): Promise<"created" | "duplicate" | "conflict">;
   // Notes CRUD
   createNote(input: CreateNoteInput, images?: NewMedia[]): Promise<NoteWithTags>;

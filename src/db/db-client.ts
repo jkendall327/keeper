@@ -25,6 +25,8 @@ import type {
   UpdateNoteInput,
 } from './types.ts';
 
+import { RevisionConflict } from './types.ts';
+
 type FetchFn = typeof fetch;
 
 export type NoteDraft = CreateNoteInput & { images?: File[] };
@@ -185,7 +187,16 @@ export function createHttpClient(fetchFn: FetchFn = (...args) => globalThis.fetc
           ...(options?.signal === undefined ? {} : { signal: options.signal }),
         });
       },
-      update: (input) => fetchJson<NoteWithTags>(fetchFn, `/api/notes/${input.id}`, jsonOpts('PUT', input)),
+      async update(input) {
+        const url = `/api/notes/${input.id}`;
+        const response = await fetchFn(url, jsonOpts('PUT', input));
+        if (response.status === 409) {
+          const data = await response.json() as { current: NoteWithTags | null };
+          throw new RevisionConflict(data.current);
+        }
+        if (!response.ok) throw new Error(`PUT ${url}: ${String(response.status)}`);
+        return response.json() as Promise<NoteWithTags>;
+      },
       delete: (id) => fetchVoid(fetchFn, `/api/notes/${id}`, { method: 'DELETE' }),
       deleteMany: (ids) => fetchVoid(fetchFn, '/api/notes/delete', jsonOpts('POST', { ids })),
       archiveMany: (ids) => fetchVoid(fetchFn, '/api/notes/archive', jsonOpts('POST', { ids })),

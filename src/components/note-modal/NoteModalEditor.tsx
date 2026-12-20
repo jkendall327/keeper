@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import type { NoteWithTags } from '../../db/types.ts';
 import { useKeeperServices } from '../../services.ts';
 import { MarkdownPreview } from '../MarkdownPreview.tsx';
-import type { NoteCommands } from '../note-commands.ts';
 import { NoteModalImagePreview } from './NoteModalImagePreview.tsx';
 import { useAutosizingTextarea } from './useAutosizingTextarea.ts';
 import styles from '../NoteModal.module.css';
@@ -10,7 +9,7 @@ import styles from '../NoteModal.module.css';
 interface NoteModalEditorProps {
   body: string;
   note: NoteWithTags;
-  noteCommands: NoteCommands;
+  onToggle: (body: string) => void;
   showLinkPreviews: boolean;
   title: string;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -23,7 +22,7 @@ const CHECKPOINT_KEYS = new Set([' ', 'Enter', '.', ',', '!', '?', ';', ':']);
 export function NoteModalEditor({
   body,
   note,
-  noteCommands,
+  onToggle,
   showLinkPreviews,
   title,
   textareaRef,
@@ -41,11 +40,6 @@ export function NoteModalEditor({
     if (history[index] === value) return;
     bodyHistoryRef.current = [...history.slice(0, index + 1), value];
     bodyHistoryIndexRef.current = bodyHistoryRef.current.length - 1;
-  };
-
-  const handleCheckboxToggle = (newBody: string) => {
-    onBodyChange(newBody);
-    void noteCommands.update({ id: note.id, body: newBody });
   };
 
   const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -204,7 +198,7 @@ export function NoteModalEditor({
       />
       {body.includes('media://') && (
         <div className={styles.livePreview}>
-          <MarkdownPreview content={body} onCheckboxToggle={handleCheckboxToggle} />
+          <MarkdownPreview content={body} onCheckboxToggle={onToggle} />
         </div>
       )}
       <NoteModalImagePreview

@@ -43,7 +43,7 @@ function setup(size: number, overrides: Partial<ComponentProps<typeof NoteGrid>>
   const noteLookups = vi.spyOn(reminders, 'get');
   const commits = vi.fn();
   const commands = {
-    update: vi.fn().mockResolvedValue(undefined), delete: vi.fn().mockResolvedValue(undefined),
+    copy: vi.fn(), update: vi.fn().mockResolvedValue(undefined), delete: vi.fn().mockResolvedValue(undefined),
     togglePin: vi.fn().mockResolvedValue(undefined), archiveOrRestore: vi.fn().mockResolvedValue(undefined),
     addTag: vi.fn().mockResolvedValue(undefined), removeTag: vi.fn().mockResolvedValue(undefined),
   };

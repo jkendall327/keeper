@@ -2,6 +2,7 @@ declare const styles: {
   readonly "backdrop": string;
   readonly "bodyInput": string;
   readonly "closeButton": string;
+  readonly "conflict": string;
   readonly "editor": string;
   readonly "emptyWarning": string;
   readonly "header": string;

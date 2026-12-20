@@ -1,6 +1,6 @@
-import { useEffect, useReducer, useRef } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
-import { tagOptions, type NoteWithTags, type Tag } from '../../db/types.ts';
+import { RevisionConflict, tagOptions, type NoteWithTags, type Tag } from '../../db/types.ts';
 import { usePopularTagSuggestions } from '../../hooks/useKeeperQuery.ts';
 import type { NoteCommands } from '../note-commands.ts';
 
@@ -90,6 +90,11 @@ export function useNoteEditorSession({
 }: UseNoteEditorSessionOptions) {
   const [state, baseDispatch] = useReducer(noteEditorSessionReducer, note, initialState);
   const stateRef = useRef(state);
+  // A live refresh can replace props while the editor still holds an older draft.
+  const baseline = useRef(note);
+  const [conflict, setConflict] = useState<RevisionConflict | null>(null);
+  const [saveError, setSaveError] = useState(false);
+  const writing = useRef<Promise<boolean> | null>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
   const tagBlurTimeoutRef = useRef<number | null>(null);
 
@@ -134,19 +139,45 @@ export function useNoteEditorSession({
     dispatch({ type: 'clearProspectiveTags' });
   };
 
-  const commitNonEmptyTextChanges = async () => {
-    const currentState = stateRef.current;
-    const trimmedBody = currentState.body.trimEnd();
-    if (trimmedBody.trim() !== '' && (currentState.title !== note.title || trimmedBody !== note.body)) {
-      await noteCommands.update({ id: note.id, title: currentState.title, body: trimmedBody });
-    }
+  const commitNonEmptyTextChanges = async (): Promise<boolean> => {
+    if (writing.current !== null && !await writing.current) return false;
+    const current = stateRef.current;
+    const body = current.body.trimEnd();
+    const original = baseline.current;
+    if (body.trim() === '' || (current.title === original.title && body === original.body)) return true;
+    const save = async () => {
+      try {
+        baseline.current = await noteCommands.update({
+          id: original.id, title: current.title, body, revision: original.revision,
+        });
+        setSaveError(false);
+        setConflict(null);
+        return true;
+      } catch (error) {
+        if (error instanceof RevisionConflict) setConflict(error);
+        else setSaveError(true);
+        return false;
+      } finally {
+        writing.current = null;
+      }
+    };
+    writing.current = save();
+    return writing.current;
   };
 
   const commitNonEmpty = async ({ includeTags }: { includeTags: boolean }) => {
-    await commitNonEmptyTextChanges();
-    if (includeTags) {
-      await commitProspectiveTags();
-    }
+    if (!await commitNonEmptyTextChanges()) return false;
+    if (includeTags) await commitProspectiveTags();
+    return true;
+  };
+
+  const saveCopy = async () => {
+    const current = stateRef.current;
+    try {
+      await noteCommands.copy({ title: current.title, body: current.body,
+        initialTagNames: [...note.tags.map(tag => tag.name), ...prospectiveTagNames()] });
+      onClose();
+    } catch { setSaveError(true); }
   };
 
   const commit = async (): Promise<boolean> => {
@@ -156,8 +187,7 @@ export function useNoteEditorSession({
       const result = await noteCommands.delete(note.id);
       return result !== false;
     }
-    await commitNonEmpty({ includeTags: true });
-    return true;
+    return commitNonEmpty({ includeTags: true });
   };
 
   const close = async () => {
@@ -173,7 +203,7 @@ export function useNoteEditorSession({
       onClose();
       return;
     }
-    await commitNonEmpty({ includeTags: true });
+    if (!await commitNonEmpty({ includeTags: true })) return;
     await noteCommands.archiveOrRestore(note.id);
     onClose();
   };
@@ -185,12 +215,12 @@ export function useNoteEditorSession({
   };
 
   const pin = async () => {
-    await commitNonEmpty({ includeTags: false });
+    if (!await commitNonEmpty({ includeTags: false })) return;
     await noteCommands.togglePin(note.id);
   };
 
   const removeExistingTag = async (tagName: string) => {
-    await commitNonEmptyTextChanges();
+    if (!await commitNonEmptyTextChanges()) return;
     await noteCommands.removeTag(note.id, tagName);
   };
 
@@ -244,6 +274,18 @@ export function useNoteEditorSession({
     patchTitle: (title: string) => { dispatch({ type: 'patchTitle', title }); },
     patchBody: (body: string) => { dispatch({ type: 'patchBody', body }); },
     close,
+    saveError,
+    conflict,
+    saveCopy,
+    overwrite: async () => {
+      if (conflict?.current == null || conflict.current.trashed) return;
+      baseline.current = conflict.current;
+      await close();
+    },
+    toggleCheckbox: (body: string) => {
+      dispatch({ type: 'patchBody', body });
+      void commitNonEmptyTextChanges();
+    },
     commit,
     archiveAndClose,
     deleteAndClose,

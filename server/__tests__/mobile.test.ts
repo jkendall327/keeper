@@ -72,3 +72,45 @@ it("commits the attachment once, including when a response was lost", async () =
   expect((await app.inject({ url: "/api/mobile/media/" + String(media[0]?.id), headers })).body).toBe("image");
   expect(saved).toHaveBeenCalledTimes(1);
 });
+
+it("merges independent fields, rejects competing edits and makes replay harmless", async () => {
+  const note = await test.db.createNote({ title: "At home", body: "tea", initialTagNames: ["food"] });
+  const base = (await test.db.getMobileNotes())[0];
+  if (base === undefined) throw new Error("Missing fixture");
+  const edit = (next: typeof base, op = crypto.randomUUID()) => app.inject({
+    method: "PUT", url: "/api/mobile/edits/" + op, headers, payload: { base, next },
+  });
+  await test.db.updateNote({ id: note.id, title: "Shopping", revision: note.revision });
+  await test.db.addTag(note.id, "house");
+  const op = crypto.randomUUID();
+  const next = { ...base, body: "coffee", pinned: true, tags: ["TODO"] };
+  expect((await edit(next, op)).statusCode).toBe(200);
+  expect((await edit({ ...base, body: "juice" })).statusCode).toBe(409);
+  expect((await edit({ ...base, trashed: true })).statusCode).toBe(409);
+  const stale = await test.app.inject({ method: "PUT", url: "/api/notes/" + note.id,
+    payload: { revision: note.revision, body: "cookies" } });
+  expect(stale.statusCode).toBe(409);
+  expect(stale.json()).toMatchObject({ current: { body: "coffee", revision: 3 } });
+  await test.db.updateNote({ id: note.id, body: "bread", revision: 3 });
+  expect((await edit(next, op)).statusCode).toBe(200);
+  expect((await edit({ ...next, body: "new" }, op)).statusCode).toBe(409);
+  const rows = await test.db.getMobileNotes();
+  expect(rows).toMatchObject([{ title: "Shopping", body: "bread", pinned: true, revision: 4 }]);
+  expect(rows[0]?.tags.sort()).toEqual(["TODO", "house"]);
+  expect(saved).toHaveBeenCalledTimes(1);
+});
+
+it("keeps trash out of old clients and allows restore without resurrecting deleted notes", async () => {
+  const note = await test.db.createNote({ body: "save me" });
+  await test.db.trashNote(note.id);
+  expect((await app.inject({ url, headers })).json()).toMatchObject({ notes: [] });
+  expect((await app.inject({ url: url + "?version=2", headers })).json()).toMatchObject({
+    version: 2, notes: [{ id: note.id, trashed: true }],
+  });
+  const base = (await test.db.getMobileNotes(true))[0];
+  const restore = () => app.inject({ method: "PUT", url: "/api/mobile/edits/" + crypto.randomUUID(),
+    headers, payload: { base, next: { ...base, trashed: false } } });
+  expect((await restore()).statusCode).toBe(200);
+  await test.db.deleteNote(note.id);
+  expect((await restore()).statusCode).toBe(409);
+});

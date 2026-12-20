@@ -173,11 +173,17 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
   };
 
   const modalNoteCommands: NoteCommands = {
+    copy: async (input) => {
+      const copy = await keeper.notes.create(input);
+      onMutation();
+      return copy;
+    },
     update: async (noteInput) => {
       const updated = await keeper.notes.update(noteInput);
       setModalNote(updated);
       onMutation();
       await refreshVisibleNoteLinks();
+      return updated;
     },
     delete: async (id) => {
       if (modalNote?.trashed === true) {

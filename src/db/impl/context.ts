@@ -119,6 +119,7 @@ export function createKeeperDBContext(deps: KeeperDBDeps): KeeperDBContext {
   function rowToNote(row: SqlRow): Note {
     return {
       id: toNoteId(rowString(row, "id")),
+      revision: rowNumber(row, "revision"),
       title: rowString(row, "title"),
       body: rowString(row, "body"),
       has_links: rowSqliteBool(row, "has_links"),

@@ -148,12 +148,27 @@ function NoteModalSession({
               </button>
             </nav>
           )}
+          {editor.saveError && <p className={styles.navigationError} role="alert">Unable to save this note. Your draft is still open.</p>}
+          {editor.conflict !== null && (
+            <div role="alert" className={styles.conflict}>
+              <strong>This note changed elsewhere. Your draft is still open.</strong>
+              {editor.conflict.current !== null && (
+                <details><summary>Latest server copy</summary>
+                  <pre>{editor.conflict.current.title}{'\n'}{editor.conflict.current.body}</pre>
+                </details>
+              )}
+              <button type="button" onClick={() => { void editor.saveCopy(); }}>Save as a copy</button>
+              {editor.conflict.current?.trashed === false &&
+                <button type="button" onClick={() => { void editor.overwrite(); }}>Use mine</button>}
+              <button type="button" onClick={onClose}>Discard my changes</button>
+            </div>
+          )}
           {navigationError !== '' && <p className={styles.navigationError} role="alert">{navigationError}</p>}
           <div inert={navigating}>
             <NoteModalEditor
               body={editor.body}
               note={note}
-              noteCommands={noteCommands}
+              onToggle={editor.toggleCheckbox}
               showLinkPreviews={showLinkPreviews}
               title={editor.title}
               textareaRef={bodyTextareaRef}

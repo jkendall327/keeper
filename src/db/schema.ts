@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS notes (
   archived   INTEGER NOT NULL DEFAULT 0,
   trashed    INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  revision INTEGER NOT NULL DEFAULT 1
 );
 
 -- Keep a receipt after deletion so a lost upload acknowledgement cannot resurrect a note.

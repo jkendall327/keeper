@@ -7,6 +7,7 @@ interface UseNoteCommandsOptions {
 
 export function useNoteCommands({ isTrashView }: UseNoteCommandsOptions) {
   const {
+    createNote,
     updateNote,
     deleteNote,
     togglePinNote,
@@ -19,6 +20,7 @@ export function useNoteCommands({ isTrashView }: UseNoteCommandsOptions) {
 
   return buildNoteCommands({
     isTrashView,
+    createNote,
     updateNote,
     deleteNote,
     togglePinNote,

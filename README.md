@@ -18,7 +18,7 @@ It runs quite fast (all local so no big achievement) but I have spent a fair bit
 
 ### Android
 
-The [native Android companion](android/README.md) can save notes and images offline, receive shares from Firefox, and search a local copy of the inbox and archive. It syncs with a dedicated private listener on the Keeper server.
+The [native Android companion](android/README.md) supports offline capture and editing, Firefox sharing, tag filters, Markdown checklists, pinning, archiving, TODOs and trash recovery. It syncs with a dedicated private listener on the Keeper server.
 
 ### Web app limitations
 

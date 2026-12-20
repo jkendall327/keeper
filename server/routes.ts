@@ -7,7 +7,7 @@ import type {
   UpdateAppSettingsInput,
   UpdateNoteInput,
 } from "../src/db/types.ts";
-import { type TodoChange, isTodoTag, IMAGE_TYPES, MAX_IMAGE_BYTES, SightConflict, normalizePopularTagSuggestionLimit, toNoteId, toNoteIds } from "../src/db/types.ts";
+import { type TodoChange, RevisionConflict, isTodoTag, IMAGE_TYPES, MAX_IMAGE_BYTES, SightConflict, normalizePopularTagSuggestionLimit, toNoteId, toNoteIds } from "../src/db/types.ts";
 import { bufferToArrayBuffer, type MediaHandler, type StagedMedia } from "./media-handler.ts";
 import { truncateExtensionTitle } from "../src/utils/extension-title.ts";
 import { createEventBroadcaster } from "./events.ts";
@@ -47,7 +47,8 @@ export function registerRoutes(
   if (mobile !== undefined) {
     registerMobileRoutes(mobile, db, media, (body) => {
       broadcast("refresh");
-      void linkMetadataQueue.enqueueFromBody(body);
+      reminderScheduler.scheduleChanged();
+      if (body !== "") void linkMetadataQueue.enqueueFromBody(body);
     });
   }
 
@@ -194,10 +195,15 @@ export function registerRoutes(
 
   app.put<{ Params: { id: string }; Body: Omit<UpdateNoteInput, "id"> }>(
     "/api/notes/:id",
-    async (req) => {
-      const note = await db.updateNote({ ...req.body, id: toNoteId(req.params.id) });
-      void linkMetadataQueue.enqueueFromBody(note.body);
-      return note;
+    async (req, reply) => {
+      try {
+        const note = await db.updateNote({ ...req.body, id: toNoteId(req.params.id) });
+        void linkMetadataQueue.enqueueFromBody(note.body);
+        return note;
+      } catch (error) {
+        if (error instanceof RevisionConflict) return reply.code(409).send({ current: error.current });
+        throw error;
+      }
     },
   );
 

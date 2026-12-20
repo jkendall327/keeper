@@ -121,3 +121,18 @@ describe('note browsing polish', () => {
     await waitFor(async () => { expect((await getTestDB().getNote(note.id))?.body).toContain('[ ]'); });
   });
 });
+
+it('preserves the phone edit when a stale desktop draft is saved as a copy', async () => {
+  const user = userEvent.setup();
+  const note = await getTestDB().createNote({ body: 'Shopping' });
+  await renderApp();
+  await user.click(await screen.findByText('Shopping'));
+  await user.type(screen.getByPlaceholderText('Note'), ' desktop');
+  await getTestDB().updateNote({ id: note.id, body: 'Shopping phone' });
+  await user.click(screen.getByRole('button', { name: 'Close note' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+  expect(screen.getByPlaceholderText('Note')).toHaveValue('Shopping desktop');
+  await user.click(screen.getByRole('button', { name: 'Save as a copy' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit note' })).not.toBeInTheDocument());
+  expect((await getTestDB().getAllNotes()).map(row => row.body).sort()).toEqual(['Shopping desktop', 'Shopping phone']);
+});

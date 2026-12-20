@@ -106,6 +106,21 @@ ${SIGHT_SCHEMA_SQL}
     name: "retry-safe mobile captures",
     up: (db) => { db.execRaw(SCHEMA_SQL); },
   },
+  {
+    version: 10,
+    name: "protect note edits from stale clients",
+    up: (db) => {
+      addColumnIfMissing(db, "notes", "revision", "revision INTEGER NOT NULL DEFAULT 1");
+      db.execRaw(`
+        CREATE TRIGGER IF NOT EXISTS note_content_revision
+        AFTER UPDATE OF title, body, trashed ON notes
+        WHEN NEW.title IS NOT OLD.title OR NEW.body IS NOT OLD.body OR NEW.trashed IS NOT OLD.trashed
+        BEGIN
+          UPDATE notes SET revision = OLD.revision + 1 WHERE id = NEW.id;
+        END;
+      `);
+    },
+  },
 ];
 
 export const CURRENT_SCHEMA_VERSION =

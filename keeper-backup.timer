@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly Keeper backup with catch-up after sleep or logout
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

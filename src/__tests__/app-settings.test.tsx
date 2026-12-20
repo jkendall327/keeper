@@ -280,7 +280,7 @@ it('settings button renders the settings icon glyph', async () => {
 
   it('uploads a backup archive for restore after confirmation', async () => {
     const user = userEvent.setup();
-    await useFileBackedTestApp();
+    await useFileBackedTestApp(true);
     const db = getTestDB();
     await db.createNote({ body: 'Note in the backup' });
     const backupResponse = await getTestApiFetch()('/api/backup?includeMedia=true');
@@ -308,6 +308,14 @@ it('settings button renders the settings icon glyph', async () => {
       expect(within(getSidebar()).queryByText(/v0\.0\.0 \(/)).not.toBeInTheDocument();
     });
     expect(screen.getByText('Note in the backup')).toBeInTheDocument();
+    const resume = await screen.findByRole('button', { name: 'Resume Android sync' });
+    expect(screen.getByText(/Android sync is paused after a restore/)).toBeInTheDocument();
+    confirmMock.mockReturnValueOnce(false);
+    await user.click(resume);
+    expect(resume).toBeInTheDocument();
+    await user.click(resume);
+    await screen.findByText(/Android sync can resume/);
+    await waitFor(() => expect(screen.queryByText(/Android sync is paused/)).not.toBeInTheDocument());
   });
 
   it('shows installed system status in settings', async () => {

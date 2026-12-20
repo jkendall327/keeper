@@ -24,7 +24,7 @@ import type {
   UpdateAutoTagRuleInput,
   UpdateNoteInput,
 } from '../db/types.ts';
-import type { SystemStatus } from '../system-status.ts';
+import type { BackupNotice, SystemStatus } from '../system-status.ts';
 import type { FilterType } from '../components/Sidebar.tsx';
 import { keeperKeys } from './keeper-keys.ts';
 import { canPatchNoteTags, patchCachedNoteTags, type TagChange } from './note-tag-cache.ts';
@@ -95,6 +95,20 @@ export function useKeeperStartup() {
 export function useInboxNotes() {
   const { client } = useKeeperServices();
   return useSuspenseQuery(inboxOptions(client));
+}
+
+export function useBackupNotice() {
+  const { apiFetch } = useKeeperServices();
+  return useQuery({
+    queryKey: ['backupNotice'],
+    staleTime: 60_000,
+    refetchInterval: 3600_000,
+    queryFn: async ({ signal }) => {
+      const response = await apiFetch('/api/backup/status', { signal });
+      if (!response.ok) throw new Error('Unable to check backups');
+      return response.json() as Promise<BackupNotice>;
+    },
+  });
 }
 
 export function useSystemStatus() {

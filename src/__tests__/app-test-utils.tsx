@@ -45,9 +45,9 @@ export function getTestDB(): KeeperDB {
   return currentTestApp.db;
 }
 
-export async function useFileBackedTestApp() {
+export async function useFileBackedTestApp(withMobile = false) {
   await closeCurrentTestApp();
-  currentTestApp = await createFileBackedTestApp();
+  currentTestApp = await createFileBackedTestApp(withMobile);
 }
 
 export async function renderApp(route = '/inbox', apiFetch = getTestApiFetch()) {

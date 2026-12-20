@@ -1,17 +1,16 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import {
-  copyFile,
+  link,
   mkdir,
   mkdtemp,
   readFile,
-  readdir,
+  unlink,
   rm,
   writeFile,
 } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { CURRENT_SCHEMA_VERSION, migrate } from "../src/db/migrations.ts";
-import type { SqlRow } from "../src/db/sqlite-db.ts";
 import { createKeeperArchive, readKeeperArchive, type ArchiveEntry } from "./keeper-archive.ts";
 import { createSqliteAdapter, type ServerSqliteAdapter } from "./sqlite-adapter.ts";
 
@@ -30,7 +29,9 @@ export interface BackupManifest {
 
 export interface BackupService {
   createBackup(input?: { includeMedia?: boolean; saveCopy?: boolean; filenamePrefix?: string }): Promise<Buffer>;
-  restoreBackup(input: { archive: Buffer }): Promise<{ preRestoreBackupPath: string }>;
+  pausedRestore(): string | null;
+  resumeMobile(id: string): void;
+  restoreBackup(input: { archive: Buffer; pauseMobile?: boolean }): Promise<{ preRestoreBackupPath: string }>;
 }
 
 export interface BackupServiceOptions {
@@ -44,6 +45,13 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
   const backupDir = join(dataDir, "backups");
 
   return {
+    pausedRestore() {
+      const value = db.query("SELECT value FROM app_settings WHERE key = 'mobileRestorePause'")[0]?.["value"];
+      return typeof value === "string" ? value : null;
+    },
+    resumeMobile(id) {
+      db.run("DELETE FROM app_settings WHERE key = 'mobileRestorePause' AND value = ?", [id]);
+    },
     async createBackup(input = {}) {
       const includeMedia = input.includeMedia ?? true;
       const archive = await createBackupArchive({
@@ -57,49 +65,44 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
         await mkdir(backupDir, { recursive: true });
         const prefix = input.filenamePrefix ?? "keeper-backup";
         const path = join(backupDir, `${prefix}-${backupFilenameStamp()}-${randomUUID()}.keeper.zip`);
-        await writeFile(path, archive);
+        await writeFile(path, archive, { flag: "wx", mode: 0o600 });
       }
       return archive;
     },
 
     async restoreBackup(input) {
       const tempDir = await mkdtemp(join(dataDir, ".keeper-restore-"));
-      await mkdir(backupDir, { recursive: true });
-
       try {
-        const entries = readKeeperArchive(input.archive);
-        parseManifest(entries.get("manifest.json"));
+        await mkdir(backupDir, { recursive: true });
+        const { database, files, full } = await stageRestore(input.archive, tempDir, input.pauseMobile === true);
+        const previous = db.query("SELECT filename FROM media").map(row => String(row["filename"]));
+        const preRestoreBackupPath = join(backupDir, `pre-restore-${backupFilenameStamp()}-${randomUUID()}.keeper.zip`);
+        await writeFile(preRestoreBackupPath, await this.createBackup(), { flag: "wx", mode: 0o600, flush: true });
 
-        const databaseBuffer = entries.get("keeper.sqlite3");
-        if (databaseBuffer === undefined) {
-          throw new Error("Backup archive is missing keeper.sqlite3");
+        // UUID media are immutable. Publish missing files before the atomic DB swap.
+        // A failed restore must never unlink a file used by the old database.
+        for (const file of files) {
+          const destination = join(mediaDir, file);
+          if (!full) {
+            await readFile(destination).catch(() => { throw new Error("This database-only backup needs media missing from this computer"); });
+            continue;
+          }
+          const source = join(tempDir, "media", file);
+          try {
+            await link(source, destination);
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+            if (!(await readFile(source)).equals(await readFile(destination))) {
+              throw new Error("Existing media differs from the backup. Restore into an empty Keeper directory.", { cause: err });
+            }
+          }
         }
-
-        const restoredDbPath = join(tempDir, "keeper.sqlite3");
-        await writeFile(restoredDbPath, databaseBuffer);
-        validateAndMigrateDatabase(restoredDbPath);
-
-        const restoredMediaDir = join(tempDir, "media");
-        await mkdir(restoredMediaDir, { recursive: true });
-        for (const [path, data] of entries) {
-          if (!path.startsWith("media/")) continue;
-          const filename = basename(path);
-          assertSafeMediaFilename(filename);
-          await writeFile(join(restoredMediaDir, filename), data);
+        await db.replaceDatabase(database);
+        if (full) {
+          for (const file of previous) {
+            if (!files.has(file)) await unlink(join(mediaDir, file)).catch(() => undefined);
+          }
         }
-
-        const preRestoreBackupPath = join(
-          backupDir,
-          `pre-restore-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}.keeper.zip`,
-        );
-        await writeFile(preRestoreBackupPath, await this.createBackup());
-
-        await db.replaceDatabase(restoredDbPath);
-        migrate(db);
-        await rm(mediaDir, { recursive: true, force: true });
-        await mkdir(mediaDir, { recursive: true });
-        await copyMediaFiles(restoredMediaDir, mediaDir);
-
         return { preRestoreBackupPath };
       } finally {
         await rm(tempDir, { recursive: true, force: true });
@@ -112,8 +115,8 @@ function backupFilenameStamp(): string {
   return new Date().toISOString().replace(/[:.]/g, "-");
 }
 
-async function createBackupArchive(input: {
-  db: ServerSqliteAdapter;
+export async function createBackupArchive(input: {
+  db: Pick<ServerSqliteAdapter, "backup">;
   dataDir: string;
   mediaDir: string;
   includeMedia: boolean;
@@ -124,62 +127,52 @@ async function createBackupArchive(input: {
 
   try {
     await input.db.backup(snapshotPath);
+    // The live database may already have changed. Use only the finished snapshot
+    // for the inventory, counts and schema version.
+    const { files, counts, schemaVersion } = inspectSnapshot(snapshotPath);
+    const manifest: BackupManifest = {
+      app: "keeper", formatVersion: 1, createdAt: input.createdAt, schemaVersion,
+      includesMedia: input.includeMedia, counts,
+    };
     const entries: ArchiveEntry[] = [
-      {
-        path: "manifest.json",
-        data: Buffer.from(JSON.stringify(createManifest(input), null, 2)),
-      },
-      {
-        path: "keeper.sqlite3",
-        data: await readFile(snapshotPath),
-      },
+      { path: "manifest.json", data: Buffer.from(JSON.stringify(manifest)) },
+      { path: "keeper.sqlite3", data: await readFile(snapshotPath) },
     ];
-
     if (input.includeMedia) {
-      const rows = input.db.query("SELECT filename FROM media ORDER BY filename");
-      for (const row of rows) {
-        const filename = String(row["filename"]);
-        assertSafeMediaFilename(filename);
-        try {
-          entries.push({
-            path: `media/${filename}`,
-            data: await readFile(join(input.mediaDir, filename)),
-          });
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        }
+      for (const file of files) {
+        const data = await readFile(join(input.mediaDir, file)).catch(() => {
+          throw new Error(`Cannot back up missing or unreadable media: ${file}`);
+        });
+        entries.push({ path: `media/${file}`, data });
       }
     }
-
     return createKeeperArchive(entries);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
 }
 
-function createManifest(input: {
-  db: ServerSqliteAdapter;
-  includeMedia: boolean;
-  createdAt: string;
-}): BackupManifest {
-  return {
-    app: "keeper",
-    formatVersion: 1,
-    createdAt: input.createdAt,
-    schemaVersion: CURRENT_SCHEMA_VERSION,
-    includesMedia: input.includeMedia,
-    counts: {
-      notes: countRows(input.db.query("SELECT COUNT(*) AS count FROM notes")[0]),
-      tags: countRows(input.db.query("SELECT COUNT(*) AS count FROM tags")[0]),
-      media: countRows(input.db.query("SELECT COUNT(*) AS count FROM media")[0]),
-    },
-  };
-}
-
-function countRows(row: SqlRow | undefined): number {
-  const value = row?.["count"];
-  if (typeof value !== "number") throw new Error("Unable to count backup records");
-  return value;
+function inspectSnapshot(path: string) {
+  const db = new Database(path, { readonly: true, fileMustExist: true });
+  try {
+    const schemaVersion = db.pragma("user_version", { simple: true }) as number;
+    if (schemaVersion > CURRENT_SCHEMA_VERSION) throw new Error("Upgrade Keeper before restoring this backup");
+    const files = new Set<string>();
+    for (const file of db.prepare("SELECT filename FROM media ORDER BY filename").pluck().all()) {
+      if (typeof file !== "string") throw new Error("Invalid media filename");
+      assertSafeMediaFilename(file);
+      if (files.has(file)) throw new Error("Duplicate media filename");
+      files.add(file);
+    }
+    const counts = {
+      notes: db.prepare("SELECT COUNT(*) FROM notes").pluck().get() as number,
+      tags: db.prepare("SELECT COUNT(*) FROM tags").pluck().get() as number,
+      media: files.size,
+    };
+    return { files, counts, schemaVersion };
+  } finally {
+    db.close();
+  }
 }
 
 function parseManifest(buffer: Buffer | undefined): BackupManifest {
@@ -223,40 +216,42 @@ function isManifestCounts(value: unknown): value is BackupManifest["counts"] {
   );
 }
 
-function validateAndMigrateDatabase(path: string) {
-  const adapter = createSqliteAdapter(path);
+// Used by actual restores and nightly drills. The caller owns an empty, private
+// directory under dataDir so no plaintext ever needs to enter the sync folder.
+export async function stageRestore(archive: Buffer, directory: string, pauseMobile = false) {
+  const entries = readKeeperArchive(archive);
+  const manifest = parseManifest(entries.get("manifest.json"));
+  const data = entries.get("keeper.sqlite3");
+  if (data === undefined) throw new Error("Backup archive is missing keeper.sqlite3");
+  const database = join(directory, "keeper.sqlite3");
+  await writeFile(database, data, { flag: "wx", mode: 0o600 });
+  const { files, counts, schemaVersion } = inspectSnapshot(database);
+  if (schemaVersion !== manifest.schemaVersion || counts.notes !== manifest.counts.notes ||
+      counts.tags !== manifest.counts.tags || counts.media !== manifest.counts.media) {
+    throw new Error("The backup inventory does not match the database");
+  }
+  if (entries.size !== 2 + (manifest.includesMedia ? files.size : 0)) throw new Error("Incomplete backup media inventory");
+  if (manifest.includesMedia) {
+    await mkdir(join(directory, "media"));
+    for (const file of files) {
+      const contents = entries.get(`media/${file}`);
+      if (contents === undefined) throw new Error("Backup is missing a media file");
+      await writeFile(join(directory, "media", file), contents, { flag: "wx", mode: 0o600 });
+    }
+  }
+  const adapter = createSqliteAdapter(database);
   try {
     migrate(adapter);
-    adapter.close();
-
-    const db = new Database(path, { readonly: true });
-    try {
-      const integrity = db.prepare("PRAGMA integrity_check").pluck().all();
-      if (integrity.length !== 1 || integrity[0] !== "ok") {
-        throw new Error("Backup database failed integrity_check");
-      }
-      const foreignKeyRows = db.prepare("PRAGMA foreign_key_check").all();
-      if (foreignKeyRows.length > 0) {
-        throw new Error("Backup database failed foreign_key_check");
-      }
-    } finally {
-      db.close();
+    if (adapter.query("PRAGMA integrity_check")[0]?.["integrity_check"] !== "ok") {
+      throw new Error("Backup database failed integrity_check");
     }
+    if (adapter.query("PRAGMA foreign_key_check").length > 0) throw new Error("Backup database failed foreign_key_check");
+    adapter.run("DELETE FROM app_settings WHERE key = 'mobileRestorePause'");
+    if (pauseMobile) adapter.run("INSERT INTO app_settings(key,value) VALUES('mobileRestorePause', ?)", [randomUUID()]);
   } finally {
-    try {
-      adapter.close();
-    } catch {
-      // Already closed after migration.
-    }
+    adapter.close();
   }
-}
-
-async function copyMediaFiles(sourceDir: string, destinationDir: string) {
-  const filenames = await readdir(sourceDir);
-  for (const filename of filenames) {
-    assertSafeMediaFilename(filename);
-    await copyFile(join(sourceDir, filename), join(destinationDir, filename));
-  }
+  return { database, files, full: manifest.includesMedia };
 }
 
 function assertSafeMediaFilename(filename: string) {

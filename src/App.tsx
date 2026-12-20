@@ -10,6 +10,7 @@ import {
 import styles from './App.module.css';
 import {
   useAppSettings,
+  useBackupNotice,
   useDisplayedNotes,
   useExtensionEvents,
   useKeeperStartup,
@@ -61,6 +62,7 @@ function KeeperApp() {
 }
 
 function KeeperContent() {
+  const { data: backup } = useBackupNotice();
   const noteMutations = useNoteMutations();
   const { acknowledgeDue } = useReminderMutations();
   const { data: reminderEntries = [] } = useReminders();
@@ -139,6 +141,12 @@ function KeeperContent() {
         '--sidebar-backdrop-opacity': sidebarSwipe.drag.progress,
       } as CSSProperties}
     >
+      {backup?.warning != null && (
+        <div className={styles.backupNotice} role="alert">{backup.warning} See Settings → System.</div>
+      )}
+      {backup?.pausedRestore != null && (
+        <div className={styles.backupNotice} role="alert">Android sync is paused after a restore. Review your phone before resuming in Settings → Backup &amp; Import.</div>
+      )}
       {!isChatView && (
         <AppHeader
           bulkActions={bulkActions}

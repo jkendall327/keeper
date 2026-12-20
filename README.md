@@ -16,6 +16,10 @@ Yeah. I have been running it in earnest and it's quite smooth (better than Googl
 
 It runs quite fast (all local so no big achievement) but I have spent a fair bit of time and tokens on polish and not-insane code.
 
+### Backups
+
+See [Keeper backup and recovery](docs/backups.md) for scheduled encrypted backups, verification and restore instructions.
+
 ### Android
 
 The [native Android companion](android/README.md) supports offline capture and editing, Firefox sharing, tag filters, Markdown checklists, pinning, archiving, TODOs and trash recovery. It syncs with a dedicated private listener on the Keeper server.

@@ -1,0 +1,13 @@
+[Unit]
+Description=Check and encrypt a full Keeper backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/src/keeper
+Environment=TMPDIR=%h/src/keeper/.scratch/tmp
+Environment=DATA_DIR=%h/src/keeper/data
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=15min
+ExecStart=/usr/bin/node --import tsx server/backup-cli.ts run

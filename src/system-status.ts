@@ -8,6 +8,7 @@ export interface SystemCheck {
 }
 
 export interface BackupSummary {
+  automatic?: BackupHealth | null;
   backupCount: number;
   totalSizeBytes: number;
   lastBackup: {
@@ -16,6 +17,18 @@ export interface BackupSummary {
     sizeBytes: number;
     modifiedAt: string;
   } | null;
+}
+
+export interface BackupHealth {
+  checkedAt?: string;
+  createdAt?: string;
+  file?: string;
+  warning: string | null;
+}
+
+export interface BackupNotice {
+  warning: string | null;
+  pausedRestore: string | null;
 }
 
 export interface SystemStatus {

@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { keeperKeys } from '../../hooks/useKeeperQuery.ts';
+import { keeperKeys, useBackupNotice } from '../../hooks/useKeeperQuery.ts';
 import { useKeeperServices } from '../../services.ts';
 import { Icon } from '../Icon.tsx';
 import styles from '../SettingsModal.module.css';
 
-type Operation = 'backup' | 'restore' | null;
+type Operation = 'backup' | 'restore' | 'resume' | null;
 
 interface RestoreResult {
   preRestoreBackupPath?: string;
@@ -22,6 +22,25 @@ export function BackupImportSettings() {
   const [error, setError] = useState('');
 
   const busy = operation !== null;
+  const notice = useBackupNotice();
+
+  const resume = async (id: string) => {
+    if (!window.confirm('Resume Android sync? Pending edits will upload and the restored library will replace the phone’s synced copy.')) return;
+    setOperation('resume');
+    setError('');
+    try {
+      const result = await apiFetch('/api/backup/resume', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
+      });
+      if (!result.ok) throw new Error(await readResponseError(result, 'Unable to resume sync'));
+      setStatus('Android sync can resume. Use Sync now on your phone to refresh.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resume sync');
+    } finally {
+      await notice.refetch();
+      setOperation(null);
+    }
+  };
 
   const downloadBackup = async () => {
     setOperation('backup');
@@ -53,7 +72,7 @@ export function BackupImportSettings() {
   const restoreBackup = async () => {
     if (selectedFile === null) return;
     const confirmed = window.confirm(
-      'Restore this backup? Keeper will replace the current database and media after creating a pre-restore backup.',
+      'Restore this backup? Keeper will save a copy of the current library, replace it and pause connected Android devices for review.',
     );
     if (!confirmed) return;
 
@@ -86,11 +105,20 @@ export function BackupImportSettings() {
 
   return (
     <div className={styles.section}>
+      {notice.data?.pausedRestore != null && (
+        <div className={styles.settingBlock}>
+          <h3 className={styles.subheading}>Android sync paused</h3>
+          <p className={styles.hint}>Check your phone for notes newer than the restored library. Save a separate copy of anything you need to keep and review Unsynced before resuming.</p>
+          <button className={styles.saveBtn} disabled={busy} onClick={() => {
+            if (notice.data?.pausedRestore != null) void resume(notice.data.pausedRestore);
+          }}>Resume Android sync</button>
+        </div>
+      )}
       <div className={styles.settingBlock}>
         <div>
           <h3 className={styles.subheading}>Backup</h3>
           <p className={styles.hint}>
-            Download a Keeper archive containing a SQLite snapshot and media files.
+            Download an unencrypted ZIP. Keeper also saves a local copy.
           </p>
         </div>
         <label className={styles.toggleRow} htmlFor="backup-include-media">
@@ -103,7 +131,7 @@ export function BackupImportSettings() {
           />
           <span>
             <span className={styles.label}>Include media</span>
-            <span className={styles.hint}>Add images and other note attachments to the backup archive.</span>
+            <span className={styles.hint}>Keep this on for a self-contained backup. A database-only restore requires all referenced attachments on this computer.</span>
           </span>
         </label>
         <div className={styles.keyActions}>
@@ -121,7 +149,7 @@ export function BackupImportSettings() {
         <div>
           <h3 className={styles.subheading}>Restore</h3>
           <p className={styles.hint}>
-            Replace current Keeper data with a backup archive. A pre-restore backup is saved first.
+            Choose a Keeper ZIP up to 512 MiB. Decrypt scheduled .age backups locally first. Keeper saves a copy of your current library before restoring.
           </p>
         </div>
         <input

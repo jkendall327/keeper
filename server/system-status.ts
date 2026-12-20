@@ -6,8 +6,10 @@ import type { SqlRow } from "../src/db/sqlite-db.ts";
 import type { HealthStatus, SystemCheck, SystemStatus, SystemStatusLevel } from "../src/system-status.ts";
 import { readGitSha, readPackageVersion } from "../app-metadata.ts";
 import type { ServerSqliteAdapter } from "./sqlite-adapter.ts";
+import { backupHealth } from "./backup-health.ts";
 
 export interface SystemStatusService {
+  getBackupHealth(): ReturnType<typeof backupHealth>;
   getStatus(): Promise<SystemStatus>;
   getHealth(): Promise<HealthStatus>;
   runStartupChecks(): Promise<void>;
@@ -33,9 +35,10 @@ export function createSystemStatusService(options: SystemStatusServiceOptions): 
   };
 
   async function getStatus(): Promise<SystemStatus> {
-    const [pathChecks, backupSummary] = await Promise.all([
+    const [pathChecks, backupSummary, automatic] = await Promise.all([
       checkPaths(paths),
       summarizeBackups(paths.backupDir),
+      backupHealth(paths.dataDir),
     ]);
     const database = await getDatabaseStatus(options.db, paths.databasePath);
     const counts = getCounts(options.db);
@@ -56,6 +59,11 @@ export function createSystemStatusService(options: SystemStatusServiceOptions): 
       } satisfies SystemCheck,
     ];
 
+    if (automatic !== null) checks.push({
+      id: "automatic-backup", label: "Encrypted backups",
+      status: automatic.warning === null ? "ok" : "warning",
+      message: automatic.warning ?? "The last local backup check succeeded.",
+    });
     return {
       status: statusFromChecks(checks),
       app: {
@@ -68,13 +76,14 @@ export function createSystemStatusService(options: SystemStatusServiceOptions): 
       paths,
       database,
       counts,
-      backups: backupSummary,
+      backups: { ...backupSummary, automatic },
       checks,
     };
   }
 
   return {
     getStatus,
+    getBackupHealth: () => backupHealth(paths.dataDir),
 
     async getHealth() {
       const status = await getStatus();

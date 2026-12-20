@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 data
+*.keeper.zip
+*.keeper.zip.age
 dist-ssr
 *.local
 

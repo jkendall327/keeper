@@ -129,11 +129,12 @@ export function readKeeperArchive(buffer: Buffer): Map<string, Buffer> {
     const localExtraLength = buffer.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + localNameLength + localExtraLength;
     const data = buffer.subarray(dataStart, dataStart + compressedSize);
+    if (entries.has(path) || dataStart + compressedSize > centralOffset) throw new Error("Invalid backup archive entry");
     if (calculateCrc32(data) !== crc32) {
       throw new Error(`Backup archive entry ${path} failed checksum validation`);
     }
 
-    entries.set(path, Buffer.from(data));
+    entries.set(path, data);
     offset += 46 + nameLength + extraLength + commentLength;
   }
 

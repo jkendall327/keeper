@@ -58,6 +58,7 @@ export function SystemStatusSettings({ advancedModeEnabled }: SystemStatusSettin
   }
 
   const data = status.data;
+  const automatic = data.backups.automatic;
 
   return (
     <div className={styles.section}>
@@ -118,8 +119,19 @@ export function SystemStatusSettings({ advancedModeEnabled }: SystemStatusSettin
 
       <div className={styles.settingBlock}>
         <h3 className={styles.subheading}>Backups</h3>
+        {automatic != null && (
+          <>
+            {automatic.warning !== null && <p className={styles.error}>{automatic.warning}</p>}
+            <dl className={styles.statusGrid}>
+              <StatusItem label="Last automatic check" value={automatic.checkedAt === undefined ? 'None yet' : formatDate(automatic.checkedAt)} />
+              <StatusItem label="Last encrypted backup" value={automatic.createdAt === undefined ? 'None yet' : formatDate(automatic.createdAt)} />
+              <StatusItem label="Encrypted file" value={automatic.file ?? 'None yet'} mono />
+            </dl>
+            <p className={styles.hint}>Unchanged libraries skip a new file. Checks cover the local archive only.</p>
+          </>
+        )}
         <dl className={styles.statusGrid}>
-          <StatusItem label="Stored backups" value={String(data.backups.backupCount)} />
+          <StatusItem label="Manual and pre-restore backups" value={String(data.backups.backupCount)} />
           <StatusItem label="Backup storage" value={formatBytes(data.backups.totalSizeBytes)} />
           <StatusItem
             label="Last backup"
@@ -130,7 +142,7 @@ export function SystemStatusSettings({ advancedModeEnabled }: SystemStatusSettin
       </div>
 
       <div className={styles.settingBlock}>
-        <h3 className={styles.subheading}>Startup Checks</h3>
+        <h3 className={styles.subheading}>System checks</h3>
         <div className={styles.checkList}>
           {data.checks.map((check) => (
             <div className={styles.checkRow} key={check.id}>

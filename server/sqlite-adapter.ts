@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { copyFile, unlink } from "node:fs/promises";
+import { linkSync, renameSync, existsSync } from "node:fs";
 import type { SqliteDb, SqlRow, SqlValue } from "../src/db/sqlite-db.ts";
 
 export interface ServerSqliteAdapter extends SqliteDb {
@@ -45,33 +45,34 @@ export function createSqliteAdapter(filePath: string): ServerSqliteAdapter {
       await db.backup(destinationPath);
     },
 
-    async replaceDatabase(sourcePath: string) {
+    replaceDatabase(sourcePath: string) {
+      // Both paths are on the same filesystem. Never copy into a live DB or
+      // discard a WAL that another process may still have open.
+      const previous = sourcePath + ".previous";
       db.close();
-      await removeSqliteSidecars(filePath);
-      await copyFile(sourcePath, filePath);
-      await removeSqliteSidecars(filePath);
-      reopen();
+      try {
+        if (existsSync(filePath + "-wal") || existsSync(filePath + "-shm")) {
+          throw new Error("Close other connections to Keeper before restoring");
+        }
+        linkSync(filePath, previous);
+        renameSync(sourcePath, filePath);
+        try {
+          reopen();
+        } catch (error) {
+          renameSync(previous, filePath);
+          throw error;
+        }
+      } catch (error) {
+        reopen();
+        throw error;
+      }
+      return Promise.resolve();
     },
 
     close() {
       db.close();
     },
   };
-}
-
-async function removeSqliteSidecars(filePath: string): Promise<void> {
-  await Promise.all([
-    removeIfPresent(`${filePath}-wal`),
-    removeIfPresent(`${filePath}-shm`),
-  ]);
-}
-
-async function removeIfPresent(path: string): Promise<void> {
-  try {
-    await unlink(path);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
 }
 
 function openDatabase(filePath: string): Database.Database {

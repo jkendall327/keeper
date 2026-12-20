@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type {
   KeeperDB,
   AutoTagRuleInput,
@@ -43,6 +43,29 @@ export function registerRoutes(
   void linkMetadataQueue.start();
   reminderScheduler.start();
 
+  // A restore needs exclusive access from the pre-restore snapshot through
+  // the database swap, including uploads already in flight on either listener.
+  const writers = new Set<FastifyRequest>();
+  let restoring = false;
+  if (backup !== undefined) {
+    for (const listener of [app, mobile]) {
+      if (listener === undefined) continue;
+      listener.addHook("onRequest", async (req, reply) => {
+        if (listener === mobile && req.url.startsWith("/api/mobile/") &&
+            req.routeOptions.url !== "/api/mobile/update" && backup.pausedRestore() !== null) {
+          return reply.code(503).send({ error: "Sync paused after restore" });
+        }
+        if (req.method === "GET" || req.method === "HEAD" || req.routeOptions.url === "/api/restore") return;
+        if (restoring) return reply.code(503).send({ error: "Restore in progress" });
+        writers.add(req);
+        reply.raw.once("close", () => writers.delete(req));
+      });
+      listener.addHook("onResponse", (req, _reply, done) => {
+        writers.delete(req);
+        done();
+      });
+    }
+  }
   registerEventRoutes(app);
   if (mobile !== undefined) {
     registerMobileRoutes(mobile, db, media, (body) => {
@@ -534,7 +557,22 @@ export function registerRoutes(
 
   // ── Backup & Restore ─────────────────────
 
+  app.get("/api/backup/status", async (_req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return {
+      warning: (await system?.getBackupHealth())?.warning ?? null,
+      pausedRestore: backup?.pausedRestore() ?? null,
+    };
+  });
   if (backup !== undefined) {
+    app.post<{ Body: { id?: string } | null }>("/api/backup/resume", async (req, reply) => {
+      const id = req.body?.id;
+      if (typeof id !== "string" || id !== backup.pausedRestore()) {
+        return reply.code(409).send({ error: "Restore status changed. Refresh Keeper." });
+      }
+      backup.resumeMobile(id);
+      return { resumed: true };
+    });
     app.get<{ Querystring: { includeMedia?: string } }>(
       "/api/backup",
       async (req, reply) => {
@@ -549,12 +587,13 @@ export function registerRoutes(
     );
 
     app.post("/api/restore", async (req, reply) => {
-      const parts = req.parts();
+      const parts = req.parts({ limits: { files: 1, fileSize: 512 * 1024 * 1024 } });
       let archive: Buffer | undefined;
 
       for await (const part of parts) {
         if (part.type === "file") {
           archive = await part.toBuffer();
+          if (part.file.truncated) return reply.code(413).send({ error: "Backup exceeds 512 MiB" });
         }
       }
 
@@ -562,14 +601,18 @@ export function registerRoutes(
         return reply.code(400).send({ error: "No backup archive uploaded" });
       }
 
+      if (restoring || writers.size > 0) return reply.code(409).send({ error: "Keeper is busy. Try restoring again." });
+      restoring = true;
       try {
-        const result = await backup.restoreBackup({ archive });
+        const result = await backup.restoreBackup({ archive, pauseMobile: mobile !== undefined });
         reminderScheduler.scheduleChanged();
         broadcast("refresh");
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unable to restore backup";
-        return reply.code(400).send({ error: message });
+        return await reply.code(400).send({ error: message });
+      } finally {
+        restoring = false;
       }
     });
   }

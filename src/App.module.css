@@ -1,3 +1,10 @@
+.backupNotice {
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 12%, var(--surface-app));
+  font-size: 0.9rem;
+}
+
 .app {
   display: flex;
   min-height: 100vh;

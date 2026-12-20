@@ -20,6 +20,7 @@ function testTimestamp(seconds: number) {
 }
 
 export interface TestApp {
+  mobile?: FastifyInstance;
   app: FastifyInstance;
   db: KeeperDB;
   sqlDb: SqliteDb;
@@ -115,7 +116,7 @@ export async function createTestApp(): Promise<TestApp> {
   };
 }
 
-export async function createFileBackedTestApp(): Promise<TestApp> {
+export async function createFileBackedTestApp(withMobile = false): Promise<TestApp> {
   const dataDir = await mkdtemp(join(tmpdir(), "keeper-test-data-"));
   const app = Fastify();
   await app.register(fastifyMultipart);
@@ -154,7 +155,8 @@ export async function createFileBackedTestApp(): Promise<TestApp> {
   });
   await system.runStartupChecks();
 
-  registerRoutes(app, db, media, backup, system);
+  const mobile = withMobile ? Fastify() : undefined;
+  registerRoutes(app, db, media, backup, system, mobile);
   await app.ready();
 
   return {
@@ -163,7 +165,9 @@ export async function createFileBackedTestApp(): Promise<TestApp> {
     sqlDb,
     media,
     mediaDir,
+    ...(mobile === undefined ? {} : { mobile }),
     cleanup: async () => {
+      await mobile?.close();
       sqlDb.close();
       await rm(dataDir, { recursive: true, force: true });
     },

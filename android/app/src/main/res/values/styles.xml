@@ -1,8 +1,10 @@
 <resources>
     <style name="KeeperTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowBackground">#F7F7FC</item>
+        <item name="android:windowLightStatusBar">@bool/light_status_bar</item>
+        <item name="android:windowBackground">@color/window_background</item>
     </style>
+    <color name="window_background">#F5F6FC</color>
+    <bool name="light_status_bar">true</bool>
     <string name="new_note">New note</string>
 </resources>

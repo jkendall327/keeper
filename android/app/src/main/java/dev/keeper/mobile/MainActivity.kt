@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
@@ -50,11 +51,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun KeeperTheme(content: @Composable () -> Unit) {
+    val background = colorResource(R.color.window_background)
     val colors = if (isSystemInDarkTheme()) darkColorScheme(
-        primary = Color(0xffbfc2ff), background = Color(0xff14151d),
+        primary = Color(0xffbfc2ff), background = background,
         surface = Color(0xff1f202b), surfaceContainerHigh = Color(0xff2c2d3e), primaryContainer = Color(0xff3a408b)
     ) else lightColorScheme(
-        primary = Color(0xff494fc8), background = Color(0xfff5f6fc),
+        primary = Color(0xff494fc8), background = background,
         surface = Color.White, surfaceContainerHigh = Color(0xffe6e7f6), primaryContainer = Color(0xffe2e4ff)
     )
     MaterialTheme(colorScheme = colors, content = content)

@@ -89,13 +89,21 @@ fun Library(app: KeeperApp) {
     val pending = remember(all) { all.count { it.pending } }
     val attention = remember(all) { all.any { it.issue != null } } ||
         status == "Check pairing key" || status == "Device not allowed" || !app.connection().valid
-    val visible = remember(all, filter, query, chosen) {
-        val search = query.trim()
-        all.filter { it.matches(filter, search, chosen) }
+    // Read the results as state inside the animated list, so it never holds
+    // a previous snapshot while the search field is being updated.
+    val visible by remember {
+        derivedStateOf {
+            val search = query.trim()
+            val active = filter
+            val tags = chosen
+            data?.notes.orEmpty().filter { it.matches(active, search, tags) }
+        }
     }
-    val selection = remember(visible, marked) {
-        val ids = marked.toHashSet()
-        if (ids.isEmpty()) emptyList() else visible.filter { it.id in ids && it.issue == null }
+    val selection by remember {
+        derivedStateOf {
+            val ids = marked.toHashSet()
+            if (ids.isEmpty()) emptyList() else visible.filter { it.id in ids && it.issue == null }
+        }
     }
     val scroll = key(filter, query, chosen) { rememberLazyListState() }
     var hideSearch by rememberSaveable(filter, query, chosen) { mutableStateOf(false) }
@@ -242,7 +250,11 @@ fun Library(app: KeeperApp) {
                         } else LazyColumn(Modifier.fillMaxSize().nestedScroll(connection), state = scroll,
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 76.dp, bottom = 96.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(visible, key = { it.id }) { note ->
+                            val results = visible
+                            itemsIndexed(results, key = { _, note -> note.id }) { index, note ->
+                                if (index > 0 && !note.pinned && results[index - 1].pinned) {
+                                    HorizontalDivider(Modifier.padding(start = 8.dp, end = 8.dp, top = 3.dp, bottom = 11.dp))
+                                }
                                 NoteCard(app, note, bounds(note.id), note.id in marked, selection.isNotEmpty(),
                                     select = { select(note) }, toggle = { toggle(note, it) },
                                     complete = { change(listOf(note), if (note.archived) NoteAction.Unarchive else NoteAction.Archive) }) {

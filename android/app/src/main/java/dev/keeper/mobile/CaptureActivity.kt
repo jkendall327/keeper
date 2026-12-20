@@ -173,8 +173,9 @@ open class CaptureActivity : ComponentActivity() {
             else cancel()
         }
         BackHandler { exit() }
-        Scaffold(Modifier.imePadding()) { padding ->
-            Column(Modifier.padding(padding).padding(horizontal = 18.dp)) {
+        // Let the scaffold paint behind the keyboard throughout its animation.
+        Scaffold { padding ->
+            Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().padding(horizontal = 18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tool(Icons.AutoMirrored.Filled.ArrowBack, "Back", !busy) { exit() }
                     Text(if (base == null) "New note" else "Edit note", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)

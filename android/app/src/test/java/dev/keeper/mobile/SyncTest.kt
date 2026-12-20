@@ -102,6 +102,36 @@ class SyncTest {
         assertFalse(recipe.copy(trashed = true).matches(Filter.All, "", listOf("food")))
     }
 
+    @Test fun smartViewsIncludeArchivedButNeverTrashAndGroupExactBodies() {
+        val a = capture("see https://a.example").copy(tags = emptyList())
+        val b = a.copy(id = "b", archived = true, title = "Other", tags = listOf("food"))
+        val c = a.copy(id = "c", pinned = true, body = "See https://a.example")
+        val list = listOf(b, c, a, c.copy(id = "trash", trashed = true),
+            a.copy(id = "d", body = "plain text", tags = listOf("TODO")))
+        assertEquals(listOf(c, a), list.libraryView(Filter.Untagged))
+        assertEquals(listOf(c, a, b), list.libraryView(Filter.Links))
+        assertEquals(listOf(a, b), list.libraryView(Filter.Duplicates))
+        assertEquals(listOf(b), list.libraryView(Filter.Duplicates).filter { it.matchesSearch("", listOf("food")) })
+        assertTrue(list.map { it.copy(files = listOf(it.id)) }.libraryView(Filter.Duplicates).isEmpty())
+    }
+
+    @Test fun bulkTagsPreserveMixedTagsAndUndoOnlyOurChanges() {
+        val a = store.capture("first", "", false, false, emptyList(), listOf("shared", "cats"))
+        val b = store.capture("second", "", false, false, emptyList(), listOf("shared", "travel"))
+        val edits = TagChange(setOf("travel", "food"), setOf("shared"))
+        val originals = store.change(listOf(a.id, b.id), edits::apply).associateBy { it.id }
+        store.close()
+        store = Store(context)
+        val changed = store.notes().associateBy { it.id }
+        assertEquals(setOf("cats", "food", "travel"), changed.getValue(a.id).tags.toSet())
+        assertEquals(setOf("travel", "food"), changed.getValue(b.id).tags.toSet())
+        store.change(listOf(a.id)) { it.copy(tags = it.tags + "later") }
+        store.change(originals.keys) { edits.undo(it, originals.getValue(it.id)) }
+        val undone = store.notes().associateBy { it.id }
+        assertEquals(setOf("cats", "later", "shared"), undone.getValue(a.id).tags.toSet())
+        assertEquals(b.tags.toSet(), undone.getValue(b.id).tags.toSet())
+    }
+
     @Test(timeout = 45000) fun offlineEditsAgainstKeeperServer() {
         val process = ProcessBuilder("node", "--import", "tsx", "server/__tests__/mobile-fixture.ts")
             .directory(java.io.File("../..")).redirectError(ProcessBuilder.Redirect.INHERIT).start()

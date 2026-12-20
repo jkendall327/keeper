@@ -21,6 +21,10 @@ Tap **Install update**. The first time, allow installs from Keeper in Android se
 
 ## Find and manage notes
 
+**Untagged**, **Links** and **Duplicates** include archived notes and exclude trash. Duplicates group identical bodies, even if the titles differ. Search and tag filters narrow these groups.
+
+Long-press a note and select others, then tap the tag icon. A dash means only some notes have that tag. Leave it untouched to preserve those differences, tap once to add it to all or twice to remove it from all. **Done** saves locally and offers **Undo**.
+
 - Open the menu in the search bar for **Inbox**, **TODO**, **Archive**, **In sight**, **Trash**, **All**, pinned notes and tags. Scroll up to bring search back. The × clears search, then returns to Inbox.
 - Tap a tag for all matching notes, including archived ones. Use the icon next to **Tags** in the drawer to search or combine tags within a view. Every selected tag must match. New notes inherit the tags you are browsing.
 - Tap a checkbox in the list to check a Markdown task. The separate checkbox for a TODO completes and archives the entire note. Open it in Archive to reopen it. Long-press a card to select multiple notes for pinning, archiving, trashing or restoring. Tap **Undo** to reverse a batch.

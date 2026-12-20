@@ -93,12 +93,13 @@ fun Library(app: KeeperApp) {
         status == "Check pairing key" || status == "Device not allowed" || !app.connection().valid
     // Read the results as state inside the animated list, so it never holds
     // a previous snapshot while the search field is being updated.
+    var tagging by remember { mutableStateOf<List<Note>?>(null) }
+    val inView by remember { derivedStateOf { data?.notes.orEmpty().libraryView(filter) } }
     val visible by remember {
         derivedStateOf {
             val search = query.trim()
-            val active = filter
             val tags = chosen
-            data?.notes.orEmpty().filter { it.matches(active, search, tags) }
+            if (search.isEmpty() && tags.isEmpty()) inView else inView.filter { it.matchesSearch(search, tags) }
         }
     }
     val selection by remember {
@@ -133,11 +134,11 @@ fun Library(app: KeeperApp) {
         snackbar.currentSnackbarData?.dismiss()
         scope.launch { snackbar.showSnackbar(text) }
     }
-    fun change(targets: List<Note>, action: NoteAction) {
+    fun change(targets: List<Note>, feedback: String, apply: (Note) -> Note, undo: (Note, Note) -> Note) {
         scope.launch {
             try {
                 val originals = withContext(Dispatchers.IO) {
-                    app.store.change(targets.map { it.id }, action::apply).associateBy { it.id }
+                    app.store.change(targets.map { it.id }, apply).associateBy { it.id }
                 }
                 selected = null
                 marked = arrayListOf()
@@ -145,14 +146,22 @@ fun Library(app: KeeperApp) {
                 view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 app.sync()
                 snackbar.currentSnackbarData?.dismiss()
-                val result = snackbar.showSnackbar(action.message, "Undo", duration = SnackbarDuration.Short)
+                val result = snackbar.showSnackbar(feedback, "Undo", duration = SnackbarDuration.Short)
                 if (result == SnackbarResult.ActionPerformed) {
                     withContext(Dispatchers.IO) {
-                        app.store.change(originals.keys) { action.undo(it, originals.getValue(it.id)) }
+                        app.store.change(originals.keys) { undo(it, originals.getValue(it.id)) }
                     }
                     app.sync()
                 }
             } catch (_: Exception) { message("Couldn’t save changes") }
+        }
+    }
+    fun change(targets: List<Note>, action: NoteAction) =
+        change(targets, action.message, action::apply, action::undo)
+    tagging?.let { targets ->
+        BulkTags(targets, options, { tagging = null }) { edits ->
+            tagging = null
+            change(targets, "Tags updated", edits::apply, edits::undo)
         }
     }
     fun toggle(note: Note, offset: Int) {
@@ -215,7 +224,7 @@ fun Library(app: KeeperApp) {
                         Reader(app, note, options, ::showTag, { selected = null }) { change(listOf(note), it) }
                     }
                 } else Scaffold(snackbarHost = { SnackbarHost(snackbar) }, bottomBar = {
-                    if (selection.isNotEmpty()) SelectionBar(selection, { marked = arrayListOf() }) {
+                    if (selection.isNotEmpty()) SelectionBar(selection, { marked = arrayListOf() }, { tagging = selection }) {
                         change(selection, it)
                     }
                 }, floatingActionButton = {
@@ -257,7 +266,9 @@ fun Library(app: KeeperApp) {
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             val results = visible
                             itemsIndexed(results, key = { _, note -> note.id }) { index, note ->
-                                if (index > 0 && !note.pinned && results[index - 1].pinned) {
+                                val previous = results.getOrNull(index - 1)
+                                if (previous != null && (if (filter == Filter.Duplicates) previous.body != note.body
+                                    else !note.pinned && previous.pinned)) {
                                     HorizontalDivider(Modifier.padding(start = 8.dp, end = 8.dp, top = 3.dp, bottom = 11.dp))
                                 }
                                 NoteCard(app, note, bounds(note.id), note.id in marked, selection.isNotEmpty(),
@@ -285,12 +296,13 @@ fun Library(app: KeeperApp) {
 }
 
 @Composable
-private fun SelectionBar(notes: List<Note>, close: () -> Unit, act: (NoteAction) -> Unit) {
+private fun SelectionBar(notes: List<Note>, close: () -> Unit, tags: () -> Unit, act: (NoteAction) -> Unit) {
     BottomAppBar {
         Tool(Icons.Default.Close, "Clear selection", onClick = close)
         Text(notes.size.toString(), style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.weight(1f))
         if (notes.none { it.trashed }) {
+            Tool(ImageVector.vectorResource(R.drawable.ic_label), "Edit tags", onClick = tags)
             val unpin = notes.all { it.pinned }
             Tool(pinIcon(unpin), if (unpin) "Unpin" else "Pin") {
                 act(if (unpin) NoteAction.Unpin else NoteAction.Pin)

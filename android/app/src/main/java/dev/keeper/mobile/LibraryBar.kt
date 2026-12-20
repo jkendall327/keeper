@@ -93,7 +93,7 @@ fun LibraryDrawer(app: KeeperApp, filter: Filter, chosen: List<String>, catalog:
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             item { Text("Keeper", Modifier.padding(16.dp), style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold) }
-            items(Filter.views + Filter.Pins) { view ->
+            items(Filter.views + listOf(Filter.Pins, Filter.Untagged, Filter.Links, Filter.Duplicates)) { view ->
                 val icon = when (view) {
                     Filter.Inbox -> "notes"
                     Filter.Tasks -> "check_circle"
@@ -103,6 +103,9 @@ fun LibraryDrawer(app: KeeperApp, filter: Filter, chosen: List<String>, catalog:
                     Filter.All -> "library_books"
                     Filter.Pins -> "push_pin"
                     Filter.Pending -> "cloud"
+                    Filter.Links -> "link"
+                    Filter.Untagged -> "label_off"
+                    Filter.Duplicates -> "content_copy"
                 }
                 DrawerItem(view.title, icon, view == filter && chosen.isEmpty()) { select(view) }
             }

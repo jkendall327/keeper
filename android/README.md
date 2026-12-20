@@ -11,6 +11,14 @@ A native Android 8+ companion for one Keeper server. Capture, read, edit and org
 
 Saved notes marked **On phone only** survive a restart. Don't uninstall or clear app data with pending notes. The app requests sync after saving, when opened, on manual refresh and roughly hourly as Android permits. The host must be awake, both user services running and the phone connected to the tailnet for sync. Background work can be delayed. After reconnecting, use **Menu → Sync now** for an immediate attempt.
 
+## Updating the phone
+
+If you have a version before 0.5.0, install the latest `/keeper.apk` over your existing copy using Firefox once. Your pairing and notes stay in place. You can also use this route if the in-app updater is unavailable.
+
+After a successful sync, Keeper checks the paired server for updates and quietly downloads newer builds, including over mobile data. Open **Menu → App updates** to check manually or read recent changes. A dot on the menu and an **Update to …** entry indicate that a download is ready.
+
+Tap **Install update**. The first time, allow installs from Keeper in Android settings and return to Keeper. Confirm the update in the Android installer. You can disable the permission again afterward. Keeper verifies the file size, checksum, package name, version and signing certificate before offering an update and again before handing it to Android.
+
 ## Find and manage notes
 
 - Open the menu in the search bar for **Inbox**, **TODO**, **Archive**, **In sight**, **Trash**, **All**, pinned notes and tags. Scroll up to bring search back. The × clears search, then returns to Inbox.
@@ -67,4 +75,8 @@ android/local-tools gradle :app:assembleDebug :app:testDebugUnitTest
 KEEPER_ORIGIN=https://keeper.example.ts.net android/release
 ```
 
-Replace the placeholder host with the HTTPS name before running the release command. The origin is optional for a generic build. The helper signs and verifies the APK, then replaces `~/.local/share/keeper-android/keeper.apk`. Download it again on the Pixel and install over the existing app. Keep an encrypted backup of `keeper.p12` and `signing.pass` from the same directory. Future in-place updates require the same signing key.
+Before publishing a new build, increase `versionCode`, set `versionName` in `android/app/build.gradle` and prepend a short entry to `android/releases.json`. Replace the placeholder host with the HTTPS name before running the release command. The origin is optional for a generic build.
+
+The helper signs and verifies the APK, then replaces `~/.local/share/keeper-android/keeper.apk` and `keeper.apk.json`. The paired endpoint `/api/mobile/update` reads the adjacent JSON file on demand. Each release becomes available immediately on the same private feed. No server restart is needed to publish subsequent APKs.
+
+Future in-place updates require the same signing key. Keep an encrypted backup of `keeper.p12` and `signing.pass` from that directory. Store its recovery passphrase separately somewhere accessible if the build computer is lost. To restore a GPG-encrypted tar archive, use a private, empty directory and run `gpg --decrypt /path/to/Keeper-Android-signing.tar.gpg | tar -xf -`. Restore both files to the signing directory with owner-only permissions.

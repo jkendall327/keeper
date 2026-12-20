@@ -83,7 +83,8 @@ private fun DrawerItem(name: String, icon: String, selected: Boolean = false, on
 @Composable
 fun LibraryDrawer(app: KeeperApp, filter: Filter, chosen: List<String>, catalog: Map<String, String>,
                   draftCount: Int, pending: Int, status: String?, select: (Filter) -> Unit,
-                  tag: (String) -> Unit, tags: () -> Unit, drafts: () -> Unit, settings: () -> Unit) {
+                  tag: (String) -> Unit, tags: () -> Unit, drafts: () -> Unit, settings: () -> Unit,
+                  readyVersion: String?, updates: () -> Unit) {
     val resources = LocalContext.current.resources
     val icons = remember { resources.getStringArray(R.array.symbols).toSet() }
     val connected = app.connection().valid
@@ -122,6 +123,12 @@ fun LibraryDrawer(app: KeeperApp, filter: Filter, chosen: List<String>, catalog:
             }
         }
         HorizontalDivider()
+        if (connected || readyVersion != null) {
+            Box(Modifier.padding(horizontal = 12.dp)) {
+                DrawerItem(readyVersion?.let { "Update to $it" } ?: "App updates", "update",
+                    selected = readyVersion != null, onClick = updates)
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (connected) {

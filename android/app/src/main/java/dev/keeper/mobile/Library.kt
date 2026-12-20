@@ -75,6 +75,8 @@ fun Library(app: KeeperApp) {
     }
     val data by records.collectAsStateWithLifecycle(initialValue = null)
     val status by app.status.collectAsStateWithLifecycle()
+    val update by app.updates.state.collectAsStateWithLifecycle()
+    var showUpdates by rememberSaveable { mutableStateOf(false) }
     var pairing by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(Filter.Inbox) }
@@ -87,7 +89,7 @@ fun Library(app: KeeperApp) {
     val catalog = data?.catalog.orEmpty()
     val options = remember(catalog) { catalog.keys.toList() }
     val pending = remember(all) { all.count { it.pending } }
-    val attention = remember(all) { all.any { it.issue != null } } ||
+    val attention = update.phase == UpdatePhase.Ready || remember(all) { all.any { it.issue != null } } ||
         status == "Check pairing key" || status == "Device not allowed" || !app.connection().valid
     // Read the results as state inside the animated list, so it never holds
     // a previous snapshot while the search field is being updated.
@@ -184,6 +186,7 @@ fun Library(app: KeeperApp) {
             }
         }
     }, confirmButton = { TextButton(onClick = { draftDialog = false }) { Text("Close") } })
+    if (showUpdates) UpdateDialog(app, update) { showUpdates = false }
     if (pairing) PairDialog(app) { pairing = false }
     BackHandler(selection.isNotEmpty()) { marked = arrayListOf() }
     BackHandler(selected != null) { selected = null }
@@ -196,6 +199,8 @@ fun Library(app: KeeperApp) {
         LibraryDrawer(app, filter, chosen, catalog, draftCount, pending, status,
             select = { afterDrawer { navigate(it) } }, tag = { afterDrawer { showTag(it) } },
             tags = { afterDrawer { tagDialog = true } }, drafts = { afterDrawer { draftDialog = true } },
+            readyVersion = update.release?.version?.takeIf { update.phase == UpdatePhase.Ready },
+            updates = { afterDrawer { showUpdates = true } },
             settings = { afterDrawer { pairing = true } })
     }) {
         SharedTransitionLayout {

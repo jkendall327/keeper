@@ -33,6 +33,7 @@ data class Connection(val url: String, val key: String) {
 
 class KeeperApp : Application(), ImageLoaderFactory {
     val store by lazy { Store(this) }
+    internal val updates by lazy { Updates(this) }
     val settings by lazy { getSharedPreferences("pairing", MODE_PRIVATE) }
     val drafts by lazy { getSharedPreferences("drafts", MODE_PRIVATE) }
     val status = MutableStateFlow<String?>(null)
@@ -207,6 +208,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
                 if (!isStopped) {
                     app.settings.edit().putLong("last", System.currentTimeMillis()).apply()
                     app.status.value = null
+                    // An unavailable updater must never cause a successful sync to retry.
+                    runCatching { app.updates.schedule() }
                 }
                 Result.success()
             } catch (e: Exception) {

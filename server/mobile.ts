@@ -26,6 +26,17 @@ export async function createMobileServer(keyFile: string, apkFile?: string, allo
   });
   // The signed installer contains no credentials. All note endpoints require the key.
   if (apkFile !== undefined) {
+    // Only paired clients can discover releases. Read on demand so publishing
+    // an APK doesn't require restarting Keeper or transferring it on every sync.
+    app.get("/api/mobile/update", async (_req, reply) => {
+      reply.header("Cache-Control", "private, no-store");
+      try {
+        return await reply.type("application/json").send(await readFile(apkFile + ".json", "utf8"));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return reply.code(204).send();
+        throw error;
+      }
+    });
     app.get("/keeper.apk", async (_req, reply) => {
       const apk = await readFile(apkFile);
       return reply.type("application/vnd.android.package-archive")

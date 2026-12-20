@@ -42,6 +42,20 @@ it("limits the installer to allowed devices and requires pairing for all data", 
   expect((await app.inject({ url: "/api/backups", headers })).statusCode).toBe(404);
 });
 
+it("only advertises published updates to paired devices and picks up releases without restarting", async () => {
+  const path = "/api/mobile/update";
+  expect((await app.inject({ url: path, headers: peer })).statusCode).toBe(401);
+  expect((await app.inject({ url: path, headers: { authorization: headers.authorization } })).statusCode).toBe(403);
+  expect((await app.inject({ url: path, headers })).statusCode).toBe(204);
+  for (const versionCode of [7, 8]) {
+    const release = { versionCode, versionName: "test", sha256: "a".repeat(64), bytes: 100 };
+    await writeFile(join(dir, "apk.json"), JSON.stringify(release));
+    const result = await app.inject({ url: path, headers });
+    expect(result.json()).toEqual(release);
+    expect(result.headers["cache-control"]).toContain("no-store");
+  }
+});
+
 it("acknowledges a retried capture once and cannot resurrect it after deletion", async () => {
   const put = (body: string) => app.inject({ method: "PUT", url: url + "/" + id, headers,
     payload: { body, pinned: true, todo: true } });

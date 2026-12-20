@@ -11,5 +11,7 @@ apk=app/build/outputs/apk/release
 timeout 60s android/local-tools "$signer" sign --ks "$dir/keeper.p12" --ks-pass "file:$dir/signing.pass" \
     --out "$dir/keeper.new.apk" "$apk/app-release-unsigned.apk"
 timeout 30s android/local-tools "$signer" verify --verbose "$dir/keeper.new.apk"
+node android/release-info.mjs "android/$apk/output-metadata.json" "$dir/keeper.new.apk" > "$dir/keeper.new.json"
 mv "$dir/keeper.new.apk" "$dir/keeper.apk"
+mv "$dir/keeper.new.json" "$dir/keeper.apk.json"
 cp "$dir/keeper.apk" "android/$apk/keeper.apk"

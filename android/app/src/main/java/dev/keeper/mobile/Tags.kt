@@ -17,7 +17,7 @@ enum class Filter(val title: String) {
     Pins("Pinned"), Pending("Unsynced");
 
     companion object {
-        val strip = listOf(Inbox, Tasks, Archive, Sight, Trash, All)
+        val views = listOf(Inbox, Tasks, Archive, Sight, Trash, All)
     }
 }
 

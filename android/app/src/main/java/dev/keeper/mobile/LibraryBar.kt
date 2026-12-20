@@ -1,14 +1,16 @@
 package dev.keeper.mobile
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -39,70 +41,98 @@ fun pinIcon(pinned: Boolean) = ImageVector.vectorResource(
     if (pinned) R.drawable.ic_pinned else R.drawable.ic_push_pin)
 
 @Composable
-fun LibraryBar(app: KeeperApp, query: String, onQuery: (String) -> Unit,
-               filter: Filter, select: (Filter) -> Unit, hasTags: Boolean, tags: () -> Unit,
-               draftCount: Int, drafts: () -> Unit, connected: Boolean, pending: Int,
-               status: String?, settings: () -> Unit, unsynced: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(query, onQuery, Modifier.weight(1f),
-            placeholder = { Text("Search " + filter.title.lowercase(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = if (query.isEmpty()) null else ({
-                IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, "Clear search") }
-            }), shape = RoundedCornerShape(20.dp))
-        Tool(ImageVector.vectorResource(R.drawable.ic_label), "Filter by tags", active = hasTags, onClick = tags)
-        val pins = filter == Filter.Pins
-        Tool(pinIcon(pins), if (pins) "Show inbox" else "Show pinned notes", active = pins) {
-            select(if (pins) Filter.Inbox else Filter.Pins)
-        }
-        Box {
-            BadgedBox(badge = { if (draftCount > 0) Badge { Text(draftCount.toString()) } }) {
-                Tool(Icons.Default.MoreVert, "More options") { menu = true }
+fun LibraryBar(query: String, onQuery: (String) -> Unit, filter: Filter, tags: List<String>,
+               attention: Boolean, open: () -> Unit, clear: () -> Unit) {
+    val active = filter != Filter.Inbox || tags.isNotEmpty()
+    val name = if (tags.isEmpty()) filter.title else
+        (if (filter == Filter.All) "" else filter.title + " · ") + tags.joinToString(" + ") { "#$it" }
+    val color = MaterialTheme.colorScheme.surfaceContainerHigh
+    TextField(query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        singleLine = true, shape = RoundedCornerShape(32.dp),
+        colors = TextFieldDefaults.colors(focusedContainerColor = color, unfocusedContainerColor = color,
+            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent),
+        leadingIcon = {
+            IconButton(onClick = open) {
+                BadgedBox(badge = { if (attention) Badge() }) { Icon(Icons.Default.Menu, "Open navigation") }
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (draftCount > 0) DropdownMenuItem(text = { Text("Drafts ($draftCount)") },
-                    leadingIcon = { Icon(Icons.Default.Edit, null) }, onClick = { menu = false; drafts() })
-                if (connected) DropdownMenuItem(text = {
-                    Column {
-                        Text("Sync now")
-                        val last = app.settings.getLong("last", 0)
-                        Text(status ?: if (last == 0L) "Waiting to sync" else "Synced " + DateUtils.getRelativeTimeSpanString(last),
-                            style = MaterialTheme.typography.labelSmall)
-                    }
-                }, leadingIcon = { Icon(Icons.Default.Refresh, null) }, onClick = { menu = false; app.sync() })
-                DropdownMenuItem(text = { Text("Connection settings") },
-                    leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = { menu = false; settings() })
+        },
+        placeholder = { Text("Search $name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        label = if (!active || query.isEmpty()) null else ({ Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }),
+        trailingIcon = {
+            if (query.isNotEmpty()) Tool(Icons.Default.Close, "Clear search") { onQuery("") }
+            else if (active) Tool(Icons.Default.Close, "Return to Inbox", onClick = clear)
+            else Icon(Icons.Default.Search, null)
+        })
+}
+
+private val symbols = FontFamily(Font(R.font.keeper_symbols))
+
+@Composable
+private fun DrawerItem(name: String, icon: String, selected: Boolean = false, onClick: () -> Unit) {
+    NavigationDrawerItem(label = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        selected = selected, onClick = onClick,
+        colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer), icon = {
+            Text(icon, Modifier.clearAndSetSemantics {}, fontFamily = symbols, fontSize = 23.sp,
+                letterSpacing = 0.sp, maxLines = 1)
+        })
+}
+
+@Composable
+fun LibraryDrawer(app: KeeperApp, filter: Filter, chosen: List<String>, catalog: Map<String, String>,
+                  draftCount: Int, pending: Int, status: String?, select: (Filter) -> Unit,
+                  tag: (String) -> Unit, tags: () -> Unit, drafts: () -> Unit, settings: () -> Unit) {
+    val resources = LocalContext.current.resources
+    val icons = remember { resources.getStringArray(R.array.symbols).toSet() }
+    val connected = app.connection().valid
+    val names = remember(catalog) { catalog.keys.filterNot { it.equals("TODO", true) }.sortedBy { it.lowercase() } }
+    ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            item { Text("Keeper", Modifier.padding(16.dp), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold) }
+            items(Filter.views + Filter.Pins) { view ->
+                val icon = when (view) {
+                    Filter.Inbox -> "notes"
+                    Filter.Tasks -> "check_circle"
+                    Filter.Archive -> "archive"
+                    Filter.Sight -> "visibility"
+                    Filter.Trash -> "delete"
+                    Filter.All -> "library_books"
+                    Filter.Pins -> "push_pin"
+                    Filter.Pending -> "cloud"
+                }
+                DrawerItem(view.title, icon, view == filter && chosen.isEmpty()) { select(view) }
             }
-        }
-    }
-    if (!connected || pending > 0 || status != null && status != "Syncing…" || filter == Filter.Pending) {
-        val detail = when {
-            !connected -> "Connect to Keeper"
-            status != null -> status
-            else -> "Unsynced"
-        }
-        Text((if (pending > 0) "$pending on phone only  ·  " else "") + detail,
-            Modifier.clickable {
-                if (!connected || status?.contains("key") == true) settings()
-                else if (pending > 0) unsynced()
-                else app.sync()
-            }.padding(vertical = 5.dp), color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.bodyMedium)
-    }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-        horizontalArrangement = Arrangement.SpaceBetween) {
-        Filter.strip.forEach { tab ->
-            val selected = filter == tab
-            Box(Modifier.selectable(selected, role = Role.Tab, onClick = { select(tab) })
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp), contentAlignment = Alignment.Center) {
-                Surface(shape = RoundedCornerShape(10.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent) {
-                    Text(tab.title, Modifier.padding(horizontal = 7.dp, vertical = 7.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+            if (draftCount > 0) item { DrawerItem("Drafts ($draftCount)", "edit", onClick = drafts) }
+            if (pending > 0 || filter == Filter.Pending) item {
+                DrawerItem("Unsynced ($pending)", "cloud", filter == Filter.Pending) { select(Filter.Pending) }
+            }
+            item {
+                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Tags", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Tool(ImageVector.vectorResource(R.drawable.ic_label), "Filter by tags",
+                        active = chosen.size > 1, onClick = tags)
                 }
             }
+            items(names) { name ->
+                DrawerItem(name, catalog[name]?.takeIf { it in icons } ?: "label", name in chosen) { tag(name) }
+            }
+        }
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (connected) {
+                val last = app.settings.getLong("last", 0)
+                Column(Modifier.weight(1f).clickable { app.sync() }.padding(start = 12.dp)) {
+                    Text("Sync now", style = MaterialTheme.typography.titleSmall)
+                    Text(status ?: if (last == 0L) "Waiting to sync" else "Synced " + DateUtils.getRelativeTimeSpanString(last),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else TextButton(modifier = Modifier.weight(1f), onClick = settings) { Text("Connect to Keeper") }
+            Tool(Icons.Default.Settings, "Connection settings", onClick = settings)
         }
     }
 }

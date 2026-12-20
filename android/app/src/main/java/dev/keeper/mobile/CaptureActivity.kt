@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -110,7 +111,9 @@ open class CaptureActivity : ComponentActivity() {
                 finished = true
                 app.drafts.edit().remove(draftId).apply()
                 app.sync()
-                Toast.makeText(this@CaptureActivity, "Saved on phone", Toast.LENGTH_SHORT).show()
+                if (this@CaptureActivity !is EditActivity) {
+                    Toast.makeText(this@CaptureActivity, "Saved on phone", Toast.LENGTH_SHORT).show()
+                }
                 finish()
             } catch (e: Exception) {
                 failure = if (e is IllegalArgumentException) "Check the note size and images. Use up to 12 images and 50 MB."
@@ -161,18 +164,25 @@ open class CaptureActivity : ComponentActivity() {
         }
         val enabled = !busy && (body.isNotBlank() || images.isNotEmpty() || base?.files?.isNotEmpty() == true)
         var discard by remember { mutableStateOf(false) }
-        val exit = {
+        val cancel = {
             if (!busy) {
                 if (dirty || restored != null || (base == null && (body.isNotBlank() || images.isNotEmpty()))) discard = true
                 else finish()
             }
         }
+        fun exit() {
+            if (busy) return
+            // Receiving an external share alone is not consent to save it.
+            if (enabled && (dirty || restored != null)) save(Draft(title, body, images), tags, pinned)
+            else cancel()
+        }
         BackHandler { exit() }
         Scaffold(Modifier.imePadding()) { padding ->
             Column(Modifier.padding(padding).padding(horizontal = 18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = exit, enabled = !busy) { Icon(Icons.Default.Close, "Cancel") }
+                    Tool(Icons.AutoMirrored.Filled.ArrowBack, "Back", !busy) { exit() }
                     Text(if (base == null) "New note" else "Edit note", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    Tool(Icons.Default.Close, "Cancel", !busy, onClick = cancel)
                     Button(enabled = enabled, onClick = { save(Draft(title, body, images), tags, pinned) }) {
                         Text(if (busy) "Saving…" else "Save")
                     }

@@ -47,9 +47,32 @@ val imageTypes = mapOf("image/jpeg" to "jpg", "image/png" to "png", "image/webp"
 const val MAX_BYTES = 50L * 1024 * 1024
 
 // A pending row is both the local note and the durable upload queue entry.
-class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db", null, 2) {
+class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db", null, 3) {
     val changes = MutableStateFlow(0)
     val mediaChanges = MutableStateFlow(0)
+    private val sizes = context.getSharedPreferences("image-sizes", Context.MODE_PRIVATE)
+
+    fun aspect(key: String) = sizes.getFloat(key, 0f).takeIf { it > 0f }
+
+    fun rememberSize(key: String, width: Int, height: Int): Float? {
+        if (width <= 0 || height <= 0) return null
+        val ratio = (width.toFloat() / height).coerceIn(0.05f, 20f)
+        if (aspect(key) != ratio) sizes.edit().putFloat(key, ratio).apply()
+        return ratio
+    }
+
+    // Read just the header on the capture/download thread, before notifying Compose.
+    fun measureImage(file: File) {
+        if (sizes.contains(file.name)) return
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+        val rotation = if (bounds.outMimeType == "image/jpeg") runCatching {
+            android.media.ExifInterface(file.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
+        }.getOrDefault(1) else 1
+        if (rotation in 5..8) rememberSize(file.name, bounds.outHeight, bounds.outWidth)
+        else rememberSize(file.name, bounds.outWidth, bounds.outHeight)
+    }
+
     val mediaDir = File(context.noBackupFilesDir, "media").apply { mkdirs() }
 
     init { setWriteAheadLoggingEnabled(true) }
@@ -59,7 +82,7 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db
             id TEXT PRIMARY KEY, title TEXT, body TEXT, tags TEXT,
             pinned INTEGER, archived INTEGER, updated TEXT, pending INTEGER, files TEXT)""")
         db.execSQL("CREATE TABLE sync(etag TEXT)")
-        onUpgrade(db, 1, 2)
+        onUpgrade(db, 1, 3)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
@@ -70,6 +93,10 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db
             db.execSQL("CREATE INDEX edits_by_note ON edits(id)")
             db.execSQL("CREATE TABLE failures(id TEXT PRIMARY KEY, code INTEGER)")
             db.execSQL("CREATE TABLE tags(name TEXT PRIMARY KEY)")
+            db.execSQL("DELETE FROM sync")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE tags ADD COLUMN icon TEXT")
             db.execSQL("DELETE FROM sync")
         }
     }
@@ -124,6 +151,7 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db
                     }
                 }
                 require(target.length() > 0)
+                measureImage(target)
             }
             val note = Note(id, title.trim(), body.trim(), (tags + if (todo) listOf("TODO") else emptyList()).distinct(),
                 pinned, false, Instant.now().toString(), true, files)
@@ -142,7 +170,8 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db
 
     // A phone capture made while the download was in flight must survive replacement.
     fun reconcile(snapshot: List<Note>, uploaded: List<Note>, tag: String?,
-                  applied: List<Change> = emptyList(), tags: List<String> = emptyList()) {
+                  applied: List<Change> = emptyList(), tags: List<String> = emptyList(),
+                  icons: Map<String, String> = emptyMap()) {
         val db = writableDatabase
         val byId = snapshot.associateBy { it.id }
         require(byId.size == snapshot.size)
@@ -151,6 +180,7 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db
             note.files.zip(remote.mediaIds.takeLast(note.files.size)).forEach { (file, mediaId) ->
                 val dest = File(mediaDir, mediaId)
                 if (!dest.exists()) File(mediaDir, file).copyTo(dest)
+                measureImage(dest)
             }
         }
         db.beginTransaction()
@@ -172,7 +202,7 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db
                 }
             }
             db.delete("tags", null, null)
-            for (name in tags) db.execSQL("INSERT OR IGNORE INTO tags VALUES(?)", arrayOf(name))
+            for (name in tags) db.execSQL("INSERT OR IGNORE INTO tags(name,icon) VALUES(?,?)", arrayOf(name, icons[name]))
             db.delete("notes", "pending = 0", null)
             uploaded.forEach { db.delete("notes", "id = ? AND pending = 1", arrayOf(it.id)) }
             val pending = rows(pendingOnly = true).mapTo(hashSetOf()) { it.id }
@@ -213,9 +243,11 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db
         changes.update { it + 1 }
     }
 
-    fun tagNames() = readableDatabase.rawQuery("SELECT name FROM tags ORDER BY name COLLATE NOCASE", null).use { c ->
-        buildList { while (c.moveToNext()) add(c.getString(0)) }
+    fun tagCatalog() = readableDatabase.rawQuery("SELECT name,icon FROM tags ORDER BY name COLLATE NOCASE", null).use { c ->
+        buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1) ?: "label") }
     }
+
+    fun tagNames() = tagCatalog().keys.toList()
 
     fun serverNote(id: String) = rows(false).find { it.id == id && !it.pending }
 
@@ -246,6 +278,36 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db
         if (base == next) return
         queue(writableDatabase, base, next)
         changes.update { it + 1 }
+    }
+
+    // A bulk action is one local transaction. Read the latest overlay under the
+    // same lock so undo changes only the affected field, even across a sync.
+    fun change(ids: Collection<String>, transform: (Note) -> Note): List<Note> {
+        val db = writableDatabase
+        val changed = mutableListOf<Note>()
+        db.beginTransaction()
+        try {
+            for (id in ids.distinct()) {
+                val args = arrayOf(id)
+                val note = db.rawQuery("""SELECT (SELECT desired FROM edits WHERE id=n.id ORDER BY rowid DESC LIMIT 1),
+                    title,body,tags,pinned,archived,updated,pending,files,revision,trashed
+                    FROM notes n WHERE n.id=? AND NOT EXISTS(SELECT 1 FROM failures WHERE id=n.id)""", args).use { c ->
+                    check(c.moveToFirst())
+                    if (!c.isNull(0)) Note.fromServer(JSONObject(c.getString(0)))
+                    else Note(id, c.getString(1), c.getString(2), strings(JSONArray(c.getString(3))),
+                        c.getInt(4) == 1, c.getInt(5) == 1, c.getString(6), c.getInt(7) == 1,
+                        strings(JSONArray(c.getString(8))), c.getLong(9), c.getInt(10) == 1)
+                }
+                val next = transform(note)
+                if (next != note) {
+                    queue(db, note, next)
+                    changed.add(note)
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        if (changed.isNotEmpty()) changes.update { it + 1 }
+        return changed
     }
 
     enum class Resolution { SERVER, MINE, BOTH }

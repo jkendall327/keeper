@@ -48,9 +48,9 @@ class NoteImagesTest {
         }
     }
 
-    @Test fun stripKeepsSpecialFiltersSeparate() {
+    @Test fun drawerKeepsSpecialFiltersSeparate() {
         assertEquals(listOf("Inbox", "TODO", "Archive", "In sight", "Trash", "All"),
-            Filter.strip.map { it.title })
+            Filter.views.map { it.title })
         val pinned = note.copy(pinned = true)
         assertTrue(pinned.matches(Filter.Pins, "", emptyList()))
         assertFalse(pinned.copy(trashed = true).matches(Filter.Pins, "", emptyList()))

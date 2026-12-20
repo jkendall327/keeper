@@ -54,9 +54,11 @@ export function registerMobileRoutes(app: FastifyInstance, db: KeeperDB, media: 
   app.get<{ Querystring: { version?: string } }>("/api/mobile/notes", async (req, reply) => {
     // Older clients must never display trashed notes as inbox items.
     const modern = req.query.version === "2";
+    const tags = modern ? await db.getAllTags() : [];
     const snapshot = JSON.stringify(modern ? {
       version: 2, notes: await db.getMobileNotes(true),
-      tags: (await db.getAllTags()).map(tag => tag.name),
+      tags: tags.map(tag => tag.name),
+      tagIcons: Object.fromEntries(tags.filter(tag => tag.icon !== null).map(tag => [tag.name, tag.icon])),
       sight: (await db.getInSight()).map(note => ({ id: note.id, expires: note.expiresAt })),
     } : { version: 1, notes: await db.getMobileNotes() });
     const etag = `"${createHash("sha256").update(snapshot).digest("hex")}"`;

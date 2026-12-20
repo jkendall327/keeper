@@ -3,13 +3,10 @@ package dev.keeper.mobile
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,19 +23,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.*
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as KeeperApp
@@ -57,148 +52,52 @@ class MainActivity : ComponentActivity() {
 fun KeeperTheme(content: @Composable () -> Unit) {
     val colors = if (isSystemInDarkTheme()) darkColorScheme(
         primary = Color(0xffbfc2ff), background = Color(0xff14151d),
-        surface = Color(0xff1f202b), primaryContainer = Color(0xff3a408b)
+        surface = Color(0xff1f202b), surfaceContainerHigh = Color(0xff2c2d3e), primaryContainer = Color(0xff3a408b)
     ) else lightColorScheme(
         primary = Color(0xff494fc8), background = Color(0xfff5f6fc),
-        surface = Color.White, primaryContainer = Color(0xffe2e4ff)
+        surface = Color.White, surfaceContainerHigh = Color(0xffe6e7f6), primaryContainer = Color(0xffe2e4ff)
     )
     MaterialTheme(colorScheme = colors, content = content)
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Library(app: KeeperApp) {
-    var draftCount by remember { mutableIntStateOf(app.drafts.all.size) }
-    DisposableEffect(app) {
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, _ ->
-            draftCount = prefs.all.size
-        }
-        app.drafts.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { app.drafts.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-    val context = LocalContext.current
-    val records = remember { app.store.changes.mapLatest {
-        kotlinx.coroutines.withContext(Dispatchers.IO) { app.store.notes() }
-    } }
-    val notes by records.collectAsStateWithLifecycle(initialValue = null)
-    val status by app.status.collectAsStateWithLifecycle()
-    var pairing by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(Filter.Inbox) }
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    val all = notes.orEmpty()
-    val pending = remember(all) { all.count { it.pending } }
-    val current = all.find { it.id == selected }
-    var chosen by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var tagDialog by rememberSaveable { mutableStateOf(false) }
-    var draftDialog by rememberSaveable { mutableStateOf(false) }
-    val options by produceState<List<String>>(emptyList(), all) {
-        value = withContext(Dispatchers.IO) { (app.store.tagNames() + all.flatMap { it.tags }).distinct() }
-    }
-    fun showTag(tag: String) {
-        filter = Filter.All
-        query = ""
-        chosen = arrayListOf(tag)
-        selected = null
-    }
-    val scroll = key(filter, query, chosen) { rememberLazyListState() }
-    val close = { selected = null }
-    if (current != null) {
-        BackHandler(onBack = close)
-        key(current.id) { Reader(app, current, options, ::showTag, close) }
-        return
-    }
-    if (tagDialog) TagPicker(options, chosen, false, { tagDialog = false }) {
-        if (it.isNotEmpty() && chosen.isEmpty() && filter == Filter.Inbox) filter = Filter.All
-        chosen = ArrayList(it)
-        tagDialog = false
-    }
-    if (draftDialog) AlertDialog(onDismissRequest = { draftDialog = false }, title = { Text("Drafts") }, text = {
-        LazyColumn {
-            items(app.drafts.all.entries.toList()) { (id, value) ->
-                val data = JSONObject(value.toString())
-                val label = data.optString("title").ifBlank { data.optString("body").ifBlank { "Image draft" } }
-                Text(label, Modifier.fillMaxWidth().clickable {
-                    draftDialog = false
-                    context.startActivity(Intent(context, EditActivity::class.java).putExtra("draft", id))
-                }.padding(vertical = 14.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }, confirmButton = { TextButton(onClick = { draftDialog = false }) { Text("Close") } })
-    val connected = app.connection().valid
-    Scaffold(floatingActionButton = {
-        ExtendedFloatingActionButton(
-            text = { Text(if (filter == Filter.Tasks) "New TODO" else "New note") },
-            icon = { Icon(Icons.Default.Add, null) },
-            containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-            onClick = {
-                val tags = if (filter == Filter.Tasks && chosen.none { it.equals("TODO", true) }) chosen + "TODO" else chosen
-                context.startActivity(Intent(context, EditActivity::class.java)
-                    .putStringArrayListExtra("tags", ArrayList(tags)))
-            })
-    }) { padding ->
-        Column(Modifier.padding(padding).padding(horizontal = 18.dp)) {
-            LibraryBar(app, query, { query = it }, filter, { filter = it },
-                chosen.isNotEmpty(), { tagDialog = true }, draftCount, { draftDialog = true },
-                connected, pending, status, settings = { pairing = true }, unsynced = {
-                    filter = Filter.Pending
-                    chosen = arrayListOf()
-                    query = ""
-                })
-            if (chosen.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                chosen.forEach { tag ->
-                    InputChip(selected = true, onClick = { chosen = ArrayList(chosen - tag) }, label = { Text(tag) },
-                        trailingIcon = { Icon(Icons.Default.Close, "Remove $tag", Modifier.size(16.dp)) })
-                }
-            }
-            key(filter, query, chosen) {
-                val visible = remember(all) {
-                    val search = query.trim()
-                    all.filter { it.matches(filter, search, chosen) }
-                }
-                if (notes == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else if (visible.isEmpty()) {
-                    Column(Modifier.fillMaxWidth().padding(top = 58.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (query.isNotBlank() || chosen.isNotEmpty()) "No matching notes" else "No notes here yet",
-                            style = MaterialTheme.typography.titleMedium)
-                        if (!connected) TextButton(onClick = { pairing = true }) { Text("Connect to Keeper") }
-                    }
-                } else LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(visible, key = { it.id }) { note ->
-                        NoteCard(app, note) { selected = note.id }
-                    }
-                }
-            }
-        }
-    }
-    if (pairing) PairDialog(app) { pairing = false }
-}
-
-@Composable
-private fun NoteCard(app: KeeperApp, note: Note, open: () -> Unit) {
+fun NoteCard(app: KeeperApp, note: Note, modifier: Modifier, selected: Boolean, selecting: Boolean,
+             select: () -> Unit, toggle: (Int) -> Unit, complete: () -> Unit, open: () -> Unit) {
     val content = remember(note) { note.content(app.store.mediaDir) }
-    val text = content.body.trim()
     val full = content.imageOnly
     val details = note.details()
-    Surface(onClick = open, shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxWidth()) {
-            if (full) content.images.forEach { NotePicture(app, it, Modifier.padding(6.dp)) }
-            if (!full || note.title.isNotBlank() || details.isNotEmpty() || note.pinned) {
+    val colors = MaterialTheme.colorScheme
+    val outline = if (selected) colors.primary else if (isSystemInDarkTheme())
+        Color(0xffecedff).copy(alpha = 0.38f) else colors.onSurface.copy(alpha = 0.26f)
+    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp),
+        color = if (selected) colors.primaryContainer else colors.surface,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, outline)) {
+        Column(Modifier.fillMaxWidth().semantics { this.selected = selected }.combinedClickable(
+            onClick = if (selecting) select else open,
+            onLongClickLabel = "Select note", onLongClick = if (note.issue == null) select else null)) {
+            if (full) content.images.forEach { NotePicture(app, it) }
+            if (!full || note.title.isNotBlank() || details.isNotEmpty() || note.pinned || selected) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (full) 8.dp else 13.dp),
                     verticalAlignment = Alignment.CenterVertically) {
+                    if (note.todo && !selecting && !note.trashed && note.issue == null) {
+                        Checkbox(note.archived, { complete() }, Modifier.align(Alignment.Top).semantics {
+                            contentDescription = if (note.archived) "Reopen TODO" else "Complete TODO"
+                        })
+                    }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         if (note.title.isNotBlank()) Text(note.title, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                        if (text.isNotEmpty()) Text(text.take(500), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        if (content.body.isNotBlank()) MarkdownPreview(content.body,
+                            !selecting && !note.trashed && note.issue == null, toggle)
                         if (details.isNotEmpty()) Metadata(details)
                     }
                     if (!full) content.images.firstOrNull()?.let {
                         NotePicture(app, it, Modifier.padding(start = 10.dp).size(72.dp)
                             .clip(RoundedCornerShape(10.dp)), thumbnail = true)
                     }
-                    if (note.pinned) Icon(pinIcon(true), "Pinned", Modifier.align(Alignment.Top)
+                    if (selected) Icon(Icons.Default.CheckCircle, "Selected", tint = colors.primary)
+                    else if (note.pinned) Icon(pinIcon(true), "Pinned", Modifier.align(Alignment.Top)
                         .padding(start = 8.dp).size(19.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
@@ -207,7 +106,7 @@ private fun NoteCard(app: KeeperApp, note: Note, open: () -> Unit) {
 }
 
 private fun Note.details(includeDate: Boolean = false) = buildList {
-    if (issue != null) add("Needs review") else if (pending) add("On phone only")
+    if (issue != null) add("Needs review") else if (includeDate && pending) add("On phone only")
     if (trashed) add("Trash") else if (archived) add("Archived")
     if (inSight) add("In sight")
     if (includeDate) add(updated.take(10)) else addAll(tags)
@@ -220,21 +119,23 @@ private fun Metadata(details: String) {
 }
 
 @Composable
-private fun Reader(app: KeeperApp, note: Note, options: List<String>, showTag: (String) -> Unit, close: () -> Unit) {
+fun Reader(app: KeeperApp, note: Note, options: List<String>, showTag: (String) -> Unit, close: () -> Unit,
+           action: (NoteAction) -> Unit) {
     val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val scope = rememberCoroutineScope()
     var editingTags by rememberSaveable { mutableStateOf(false) }
     val content = remember(note) { note.content(app.store.mediaDir) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
-    fun save(next: Note, leave: Boolean = false) {
+    fun save(next: Note) {
         if (busy) return
         busy = true
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { app.store.edit(note, next) }
                 app.sync()
-                if (leave) close()
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             } catch (_: Exception) { error = true } finally { busy = false }
         }
     }
@@ -247,38 +148,39 @@ private fun Reader(app: KeeperApp, note: Note, options: List<String>, showTag: (
         note.archived -> "Unarchive"
         else -> "Archive"
     }
-    Scaffold { padding ->
-        Column(Modifier.padding(padding).padding(horizontal = 16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Tool(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = close)
-                Spacer(Modifier.weight(1f))
-                if (note.issue == null) {
-                    if (note.trashed) {
-                        Tool(ImageVector.vectorResource(R.drawable.ic_restore), "Restore", !busy) {
-                            save(note.copy(trashed = false), true)
-                        }
-                    } else {
-                        Tool(Icons.Default.Edit, "Edit note", !busy) {
-                            context.startActivity(Intent(context, EditActivity::class.java).putExtra("edit", note.id))
-                        }
-                        Tool(ImageVector.vectorResource(R.drawable.ic_label), "Edit tags", !busy) { editingTags = true }
-                        Tool(pinIcon(note.pinned), if (note.pinned) "Unpin" else "Pin", !busy, note.pinned) {
-                            save(note.copy(pinned = !note.pinned))
-                        }
-                        val archiveIcon = when {
-                            note.todo && !note.archived -> R.drawable.ic_done
-                            note.archived -> R.drawable.ic_unarchive
-                            else -> R.drawable.ic_archive
-                        }
-                        Tool(ImageVector.vectorResource(archiveIcon), archive, !busy) {
-                            save(note.copy(archived = !note.archived), true)
-                        }
-                        Tool(Icons.Default.Delete, "Move to trash", !busy) {
-                            save(note.copy(trashed = true), true)
-                        }
+    Scaffold(bottomBar = {
+        BottomAppBar {
+            Tool(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = close)
+            Spacer(Modifier.weight(1f))
+            if (note.issue == null) {
+                if (note.trashed) {
+                    Tool(ImageVector.vectorResource(R.drawable.ic_restore), "Restore", !busy) {
+                        action(NoteAction.Restore)
+                    }
+                } else {
+                    Tool(Icons.Default.Edit, "Edit note", !busy) {
+                        context.startActivity(Intent(context, EditActivity::class.java).putExtra("edit", note.id))
+                    }
+                    Tool(ImageVector.vectorResource(R.drawable.ic_label), "Edit tags", !busy) { editingTags = true }
+                    Tool(pinIcon(note.pinned), if (note.pinned) "Unpin" else "Pin", !busy, note.pinned) {
+                        save(note.copy(pinned = !note.pinned))
+                    }
+                    val archiveIcon = when {
+                        note.todo && !note.archived -> R.drawable.ic_done
+                        note.archived -> R.drawable.ic_unarchive
+                        else -> R.drawable.ic_archive
+                    }
+                    Tool(ImageVector.vectorResource(archiveIcon), archive, !busy) {
+                        action(if (note.archived) NoteAction.Unarchive else NoteAction.Archive)
+                    }
+                    Tool(Icons.Default.Delete, "Move to trash", !busy) {
+                        action(NoteAction.Trash)
                     }
                 }
             }
+        }
+    }) { padding ->
+        Column(Modifier.padding(padding).padding(horizontal = 16.dp)) {
             if (error) Text("Couldn’t save changes", color = MaterialTheme.colorScheme.error)
             if (note.issue != null) Recovery(app, note, close)
             if (note.tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -308,7 +210,7 @@ private fun Reader(app: KeeperApp, note: Note, options: List<String>, showTag: (
 }
 
 @Composable
-private fun PairDialog(app: KeeperApp, dismiss: () -> Unit) {
+fun PairDialog(app: KeeperApp, dismiss: () -> Unit) {
     val old = app.connection()
     var origin by remember { mutableStateOf(old.url) }
     var token by remember { mutableStateOf("") }

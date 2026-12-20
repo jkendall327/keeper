@@ -161,8 +161,10 @@ class SyncEngine(private val store: Store, private val connection: Connection) {
                     note.copy(sightUntil = slots[note.id])
                 }
                 if (stopped()) return emptySet()
+                val icons = data.optJSONObject("tagIcons") ?: JSONObject()
                 store.reconcile(snapshot, uploaded, response.header("ETag"), applied,
-                    strings(data.optJSONArray("tags") ?: JSONArray()))
+                    strings(data.optJSONArray("tags") ?: JSONArray()),
+                    icons.keys().asSequence().associateWith { icons.getString(it) })
             }
         }
         return uploaded.mapTo(hashSetOf()) { it.id }
@@ -174,13 +176,17 @@ class SyncEngine(private val store: Store, private val connection: Connection) {
         for (id in ids) {
             if (stopped()) return
             val file = File(store.mediaDir, id)
-            if (file.exists()) continue
+            if (file.exists()) {
+                store.measureImage(file)
+                continue
+            }
             client.newCall(request("media/$id").build()).execute().use { response ->
                 if (response.isSuccessful) {
                     val part = File(store.mediaDir, "$id.part")
                     try {
                         response.body!!.byteStream().use { input -> part.outputStream().use { input.copyTo(it) } }
                         check(part.renameTo(file))
+                        store.measureImage(file)
                         store.mediaChanges.update { it + 1 }
                     } finally { part.delete() }
                 } else if (response.code != 404) throw ApiFailure(response.code)

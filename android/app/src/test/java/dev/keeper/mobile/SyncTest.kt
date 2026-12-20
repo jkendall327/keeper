@@ -171,4 +171,82 @@ class SyncTest {
         assertEquals("one", store.serverNote(first.id)?.body)
         assertEquals(1, store.edits().size)
     }
+
+    @Test fun inlineTasksPreserveSourceAndIgnoreCode() {
+        val raw = "![Image](media://ab12)\n\n- [ ] tea\n- [x] **tea**\n\n```\n- [ ] example\n```"
+        val note = capture(raw)
+        val preview = previewLines(note.content(store.mediaDir).body, androidx.compose.ui.graphics.Color.Blue)
+        assertEquals(listOf("tea", "tea", "- [ ] example"), preview.map { it.text.text })
+        val position = checkNotNull(preview[1].offset)
+        store.change(listOf(note.id)) { it.toggleTask(position) }
+        assertEquals(raw.replace("[x]", "[ ]"), store.notes().single().body)
+        assertNull(preview.last().offset)
+    }
+
+    @Test fun bulkEditsRollbackAndUndoPreservesLaterChanges() {
+        val one = capture("first")
+        val two = capture("second")
+        val ids = listOf(one.id, two.id)
+        assertThrows(IllegalStateException::class.java) {
+            store.change(ids + "missing", NoteAction.Trash::apply)
+        }
+        assertTrue(store.edits().isEmpty())
+        val originals = store.change(ids, NoteAction.Archive::apply).associateBy { it.id }
+        store.change(listOf(one.id)) { it.copy(body = "later", pinned = true) }
+        store.close()
+        store = Store(context)
+        assertTrue(store.notes().all { it.archived })
+        store.change(ids) { NoteAction.Archive.undo(it, originals.getValue(it.id)) }
+        assertFalse(store.notes().any { it.archived })
+        assertEquals("later", store.notes().single { it.pinned }.body)
+        assertEquals(5, store.edits().size)
+    }
+
+    @Test fun undoTrashAfterSyncKeepsLatestTextAndMedia() {
+        val capture = capture("before")
+        val base = capture.copy(pending = false)
+        store.reconcile(listOf(base), listOf(capture), "first")
+        val original = store.change(listOf(base.id), NoteAction.Trash::apply).single()
+        val synced = base.copy(body = "after ![image](media://ab12)", trashed = true, revision = 2)
+        store.reconcile(listOf(synced), emptyList(), "second", store.edits())
+        store.change(listOf(base.id)) { NoteAction.Trash.undo(it, original) }
+        val undo = store.edits().single()
+        assertEquals(synced, undo.base)
+        assertEquals(synced.body, undo.next.body)
+        assertFalse(undo.next.trashed)
+    }
+
+    @Test fun mobileTagCatalogSurvivesRestartAndAcceptsOlderSnapshots() {
+        server.enqueue(MockResponse().setBody("""{"version":2,"notes":[],"tags":["cats","food"],"tagIcons":{"cats":"pets"}}"""))
+        engine.run()
+        store.close()
+        store = Store(context)
+        assertEquals(mapOf("cats" to "pets", "food" to "label"), store.tagCatalog())
+        server.enqueue(MockResponse().setBody("""{"version":2,"notes":[],"tags":["cats"]}"""))
+        engine.run()
+        assertEquals(mapOf("cats" to "label"), store.tagCatalog())
+    }
+
+    @Test fun imageDimensionsSurviveRestart() {
+        val file = java.io.File(store.mediaDir, "image")
+        val bitmap = android.graphics.Bitmap.createBitmap(72, 96, android.graphics.Bitmap.Config.ARGB_8888)
+        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        store.measureImage(file)
+        store.close()
+        store = Store(context)
+        assertEquals(0.75f, store.aspect(file.name))
+        assertNull(store.rememberSize("bad", -1, 0))
+    }
+
+    @Test fun togglingChecklistDoesNotReorderTheLibrary() {
+        val order = LibraryOrder()
+        val a = capture("first")
+        val b = capture("second")
+        order.arrange(listOf(a, b))
+        assertEquals(listOf(a, b), order.arrange(listOf(b, a)))
+        val c = capture("new")
+        assertEquals(listOf(c, a, b), order.arrange(listOf(b, c, a)))
+        val pinned = b.copy(pinned = true)
+        assertEquals(listOf(pinned, c, a), order.arrange(listOf(a, c, pinned)))
+    }
 }

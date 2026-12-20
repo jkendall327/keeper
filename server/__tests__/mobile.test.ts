@@ -114,3 +114,14 @@ it("keeps trash out of old clients and allows restore without resurrecting delet
   await test.db.deleteNote(note.id);
   expect((await restore()).statusCode).toBe(409);
 });
+
+it("refreshes mobile tag icons even when the notes are unchanged", async () => {
+  await test.db.createNote({ body: "tea", initialTagNames: ["food"] });
+  const request = { url: url + "?version=2", headers };
+  const before = await app.inject(request);
+  const tag = (await test.db.getAllTags()).find(item => item.name === "food");
+  if (tag === undefined) throw new Error("Missing tag");
+  await test.db.updateTagIcon(tag.id, "restaurant");
+  const after = await app.inject({ ...request, headers: { ...headers, "if-none-match": String(before.headers.etag) } });
+  expect(after.json()).toMatchObject({ tags: ["food"], tagIcons: { food: "restaurant" } });
+});

@@ -158,10 +158,6 @@ open class CaptureActivity : ComponentActivity() {
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(12)) {
             images = ArrayList((images + it).distinct())
         }
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
-            if (draft.body.isEmpty() && draft.images.isEmpty()) focus.requestFocus()
-        }
         val enabled = !busy && (body.isNotBlank() || images.isNotEmpty() || base?.files?.isNotEmpty() == true)
         var discard by remember { mutableStateOf(false) }
         val cancel = {
@@ -191,9 +187,15 @@ open class CaptureActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), enabled = !busy,
                         placeholder = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+                    // Scaffold composes its content during layout. Request focus in the
+                    // field's own composition so the requester is already attached.
+                    val focus = remember { FocusRequester() }
                     OutlinedTextField(body, { body = it }, Modifier.fillMaxWidth().focusRequester(focus),
                         placeholder = { Text("Take a note…") }, enabled = !busy,
                         minLines = 5, maxLines = 14, shape = RoundedCornerShape(16.dp))
+                    LaunchedEffect(focus) {
+                        if (draft.body.isEmpty() && draft.images.isEmpty()) focus.requestFocus()
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         images.forEach { uri ->
                             Box {

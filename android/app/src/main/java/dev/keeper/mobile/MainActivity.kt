@@ -2,7 +2,6 @@ package dev.keeper.mobile
 
 import android.content.Intent
 import android.os.Bundle
-import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -15,8 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -27,19 +24,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.mapLatest
-import java.io.File
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -99,16 +95,13 @@ private fun Library(app: KeeperApp) {
     val options by produceState<List<String>>(emptyList(), all) {
         value = withContext(Dispatchers.IO) { (app.store.tagNames() + all.flatMap { it.tags }).distinct() }
     }
-    val visible = remember(all, query, filter, chosen) {
-        val search = query.trim()
-        all.filter { it.matches(filter, search, chosen) }
-    }
     fun showTag(tag: String) {
         filter = Filter.All
         query = ""
         chosen = arrayListOf(tag)
         selected = null
     }
+    val scroll = key(filter, query, chosen) { rememberLazyListState() }
     val close = { selected = null }
     if (current != null) {
         BackHandler(onBack = close)
@@ -145,37 +138,13 @@ private fun Library(app: KeeperApp) {
             })
     }) { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 18.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Keeper", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
-                if (draftCount > 0) TextButton(onClick = { draftDialog = true }) { Text("Drafts ($draftCount)") }
-                if (connected) IconButton(onClick = { app.sync() }) { Icon(Icons.Default.Refresh, "Sync now") }
-                IconButton(onClick = { pairing = true }) { Icon(Icons.Default.Settings, "Connection settings") }
-            }
-            val last = app.settings.getLong("last", 0)
-            val detail = if (!connected) "Connect to Keeper" else status ?: if (last == 0L) "Waiting to sync"
-                else "Synced " + DateUtils.getRelativeTimeSpanString(last)
-            Text((if (pending > 0) "$pending on phone only  ·  " else "") + detail,
-                Modifier.clickable { if (!connected || status?.contains("key") == true) pairing = true
-                        else if (pending > 0) { filter = Filter.Pending; chosen = arrayListOf(); query = "" }
-                        else app.sync() }
-                    .padding(vertical = 6.dp), color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(6.dp))
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-                placeholder = { Text("Search " + filter.title.lowercase()) }, singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                    Icon(Icons.Default.Close, "Clear search")
-                } }, shape = RoundedCornerShape(20.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = chosen.isNotEmpty(), onClick = { tagDialog = true },
-                    label = { Text(if (chosen.isEmpty()) "Tags ▾" else "Tags (${chosen.size}) ▾") })
-                Filter.entries.filter { it != Filter.Pending || pending > 0 || filter == it }.forEach { tab ->
-                    FilterChip(selected = filter == tab, onClick = { filter = tab }, label = { Text(tab.title) })
-                }
-            }
+            LibraryBar(app, query, { query = it }, filter, { filter = it },
+                chosen.isNotEmpty(), { tagDialog = true }, draftCount, { draftDialog = true },
+                connected, pending, status, settings = { pairing = true }, unsynced = {
+                    filter = Filter.Pending
+                    chosen = arrayListOf()
+                    query = ""
+                })
             if (chosen.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 chosen.forEach { tag ->
@@ -183,31 +152,22 @@ private fun Library(app: KeeperApp) {
                         trailingIcon = { Icon(Icons.Default.Close, "Remove $tag", Modifier.size(16.dp)) })
                 }
             }
-            if (notes == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else if (visible.isEmpty()) {
-                Column(Modifier.fillMaxWidth().padding(top = 58.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (query.isNotBlank()) "No matching notes" else "No notes here yet",
-                        style = MaterialTheme.typography.titleMedium)
-                    if (!connected) TextButton(onClick = { pairing = true }) { Text("Connect to Keeper") }
-                }
-            }
             key(filter, query, chosen) {
-                LazyColumn(contentPadding = PaddingValues(bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val visible = remember(all) {
+                    val search = query.trim()
+                    all.filter { it.matches(filter, search, chosen) }
+                }
+                if (notes == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (visible.isEmpty()) {
+                    Column(Modifier.fillMaxWidth().padding(top = 58.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (query.isNotBlank() || chosen.isNotEmpty()) "No matching notes" else "No notes here yet",
+                            style = MaterialTheme.typography.titleMedium)
+                        if (!connected) TextButton(onClick = { pairing = true }) { Text("Connect to Keeper") }
+                    }
+                } else LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(visible, key = { it.id }) { note ->
-                        Surface(onClick = { selected = note.id }, shape = RoundedCornerShape(18.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    if (note.title.isNotEmpty()) Text(note.title, maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                                    if (note.text.isNotBlank()) Text(note.text.take(500), maxLines = 4, overflow = TextOverflow.Ellipsis)
-                                    Metadata(note)
-                                }
-                                note.images(app).firstOrNull()?.let {
-                                    if (available(app, it)) AsyncImage(it, "Attachment", Modifier.padding(start = 10.dp).size(72.dp)
-                                        .clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
-                                }
-                            }
-                        }
+                        NoteCard(app, note) { selected = note.id }
                     }
                 }
             }
@@ -217,25 +177,46 @@ private fun Library(app: KeeperApp) {
 }
 
 @Composable
-private fun available(app: KeeperApp, file: File): Boolean {
-    val present = remember(file) { app.store.mediaChanges.map { file.exists() }.distinctUntilChanged() }
-    return present.collectAsStateWithLifecycle(initialValue = file.exists()).value
+private fun NoteCard(app: KeeperApp, note: Note, open: () -> Unit) {
+    val content = remember(note) { note.content(app.store.mediaDir) }
+    val text = content.body.trim()
+    val full = content.imageOnly
+    val details = note.details()
+    Surface(onClick = open, shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            if (full) content.images.forEach { NotePicture(app, it, Modifier.padding(6.dp)) }
+            if (!full || note.title.isNotBlank() || details.isNotEmpty() || note.pinned) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (full) 8.dp else 13.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (note.title.isNotBlank()) Text(note.title, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                        if (text.isNotEmpty()) Text(text.take(500), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        if (details.isNotEmpty()) Metadata(details)
+                    }
+                    if (!full) content.images.firstOrNull()?.let {
+                        NotePicture(app, it, Modifier.padding(start = 10.dp).size(72.dp)
+                            .clip(RoundedCornerShape(10.dp)), thumbnail = true)
+                    }
+                    if (note.pinned) Icon(pinIcon(true), "Pinned", Modifier.align(Alignment.Top)
+                        .padding(start = 8.dp).size(19.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
 }
 
-private fun Note.images(app: KeeperApp) = (files + mediaIds).map { File(app.store.mediaDir, it) }
+private fun Note.details(includeDate: Boolean = false) = buildList {
+    if (issue != null) add("Needs review") else if (pending) add("On phone only")
+    if (trashed) add("Trash") else if (archived) add("Archived")
+    if (inSight) add("In sight")
+    if (includeDate) add(updated.take(10)) else addAll(tags)
+}.joinToString("  ·  ")
 
 @Composable
-private fun Metadata(note: Note) {
-    val parts = buildList {
-        if (note.issue != null) add("Needs review") else if (note.pending) add("On phone only")
-        if (note.trashed) add("Trash") else if (note.archived) add("Archived")
-        if (note.inSight) add("In sight")
-        if (note.pinned) add("Pinned")
-        addAll(note.tags)
-        add(note.updated.take(10))
-    }
-    Text(parts.joinToString("  ·  "), color = MaterialTheme.colorScheme.primary,
-        style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun Metadata(details: String) {
+    Text(details, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium,
+        maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -243,7 +224,7 @@ private fun Reader(app: KeeperApp, note: Note, options: List<String>, showTag: (
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var editingTags by rememberSaveable { mutableStateOf(false) }
-    var trash by rememberSaveable { mutableStateOf(false) }
+    val content = remember(note) { note.content(app.store.mediaDir) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     fun save(next: Note, leave: Boolean = false) {
@@ -261,9 +242,6 @@ private fun Reader(app: KeeperApp, note: Note, options: List<String>, showTag: (
         editingTags = false
         save(note.copy(tags = it))
     }
-    if (trash) AlertDialog(onDismissRequest = { trash = false }, title = { Text("Move to trash?") },
-        confirmButton = { TextButton(onClick = { trash = false; save(note.copy(trashed = true), true) }) { Text("Move to trash") } },
-        dismissButton = { TextButton(onClick = { trash = false }) { Text("Cancel") } })
     val archive = when {
         note.todo -> if (note.archived) "Reopen TODO" else "Complete TODO"
         note.archived -> "Unarchive"
@@ -271,27 +249,38 @@ private fun Reader(app: KeeperApp, note: Note, options: List<String>, showTag: (
     }
     Scaffold { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                Box(Modifier.weight(1f)) { Metadata(note) }
-                if (!note.trashed && note.issue == null) IconButton(onClick = {
-                    context.startActivity(Intent(context, EditActivity::class.java).putExtra("edit", note.id))
-                }) { Icon(Icons.Default.Edit, "Edit note") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Tool(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = close)
+                Spacer(Modifier.weight(1f))
+                if (note.issue == null) {
+                    if (note.trashed) {
+                        Tool(ImageVector.vectorResource(R.drawable.ic_restore), "Restore", !busy) {
+                            save(note.copy(trashed = false), true)
+                        }
+                    } else {
+                        Tool(Icons.Default.Edit, "Edit note", !busy) {
+                            context.startActivity(Intent(context, EditActivity::class.java).putExtra("edit", note.id))
+                        }
+                        Tool(ImageVector.vectorResource(R.drawable.ic_label), "Edit tags", !busy) { editingTags = true }
+                        Tool(pinIcon(note.pinned), if (note.pinned) "Unpin" else "Pin", !busy, note.pinned) {
+                            save(note.copy(pinned = !note.pinned))
+                        }
+                        val archiveIcon = when {
+                            note.todo && !note.archived -> R.drawable.ic_done
+                            note.archived -> R.drawable.ic_unarchive
+                            else -> R.drawable.ic_archive
+                        }
+                        Tool(ImageVector.vectorResource(archiveIcon), archive, !busy) {
+                            save(note.copy(archived = !note.archived), true)
+                        }
+                        Tool(Icons.Default.Delete, "Move to trash", !busy) {
+                            save(note.copy(trashed = true), true)
+                        }
+                    }
+                }
             }
             if (error) Text("Couldn’t save changes", color = MaterialTheme.colorScheme.error)
             if (note.issue != null) Recovery(app, note, close)
-            else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (note.trashed) AssistChip(onClick = { save(note.copy(trashed = false), true) },
-                    enabled = !busy, label = { Text("Restore") })
-                else {
-                    AssistChip(onClick = { editingTags = true }, enabled = !busy, label = { Text("Tags") })
-                    AssistChip(onClick = { save(note.copy(archived = !note.archived), true) },
-                        enabled = !busy, label = { Text(archive) })
-                    AssistChip(onClick = { save(note.copy(pinned = !note.pinned)) },
-                        enabled = !busy, label = { Text(if (note.pinned) "Unpin" else "Pin") })
-                    AssistChip(onClick = { trash = true }, enabled = !busy, label = { Text("Trash") })
-                }
-            }
             if (note.tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
                 note.tags.forEach { tag -> TextButton(onClick = { showTag(tag) }) { Text(tag) } }
             }
@@ -300,15 +289,19 @@ private fun Reader(app: KeeperApp, note: Note, options: List<String>, showTag: (
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (note.title.isNotEmpty()) Text(note.title, style = MaterialTheme.typography.headlineSmall)
-                        if (note.text.isNotEmpty()) MarkdownBody(note, !note.trashed && note.issue == null && !busy) {
+                        if (content.body.isNotBlank()) MarkdownBody(note, content.body, !note.trashed && note.issue == null && !busy) {
                             save(it)
                         }
                     }
                 }
-                note.images(app).forEach {
-                    if (available(app, it)) Attachment(it)
-                    else Text("Image waiting to download")
+                content.images.forEach {
+                    NotePicture(app, it, zoomable = true)
+                    if (it is NoteImage.Reddit) {
+                        val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                        TextButton(onClick = { uri.openUri(it.url) }) { Text("Open original") }
+                    }
                 }
+                Metadata(note.details(includeDate = true))
             }
         }
     }

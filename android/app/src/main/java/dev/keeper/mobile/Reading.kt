@@ -26,7 +26,9 @@ import org.commonmark.node.*
 import org.commonmark.node.Text as Literal
 import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.Parser
-import java.io.File
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private val markdown = Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS).build()
 private val webUrl = Regex("""https?://[^\s<>]+""")
@@ -102,25 +104,46 @@ internal fun renderNote(source: String, primary: Color, toggle: ((Int) -> Unit)?
 }
 
 @Composable
-fun MarkdownBody(note: Note, editable: Boolean, save: (Note) -> Unit) {
+fun MarkdownBody(note: Note, body: String, editable: Boolean, save: (Note) -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
     val onToggle by rememberUpdatedState<(Int) -> Unit> { index ->
         val replacement = if (note.body[index] == ' ') "x" else " "
         save(note.copy(body = note.body.replaceRange(index, index + 1, replacement)))
     }
-    // Blank image references without moving the offsets used by checklist actions.
-    val rendered = remember(note.body, primary, editable) {
-        val body = Note.media.replace(note.body) { " ".repeat(it.value.length) }
+    val rendered = remember(body, primary, editable) {
         renderNote(body, primary, if (editable) ({ index -> onToggle(index) }) else null)
     }
     Text(rendered, fontSize = 18.sp, lineHeight = 27.sp)
 }
 
 @Composable
-fun Attachment(file: File) {
-    var open by remember(file) { mutableStateOf(false) }
-    AsyncImage(file, "Open attachment", Modifier.fillMaxWidth().clickable { open = true },
-        contentScale = ContentScale.FillWidth)
+fun NotePicture(app: KeeperApp, image: NoteImage, modifier: Modifier = Modifier,
+                thumbnail: Boolean = false, zoomable: Boolean = false) {
+    val model = when (image) {
+        is NoteImage.Local -> {
+            val present = remember(image) {
+                app.store.mediaChanges.map { image.file.exists() }.distinctUntilChanged()
+            }
+            val available by present.collectAsStateWithLifecycle(initialValue = image.file.exists())
+            if (!available) {
+                if (!thumbnail) Text("Image waiting to download", modifier.padding(12.dp))
+                return
+            }
+            image.file
+        }
+        is NoteImage.Reddit -> image.url
+    }
+    var open by remember(model) { mutableStateOf(false) }
+    var failed by remember(model) { mutableStateOf(false) }
+    if (failed) {
+        if (!thumbnail) Text("Image unavailable", modifier.padding(12.dp))
+        return
+    }
+    val size = if (thumbnail) modifier else modifier.fillMaxWidth().heightIn(min = 48.dp)
+    AsyncImage(model, if (zoomable) "Open attachment" else "Attachment",
+        if (zoomable) size.clickable { open = true } else size,
+        contentScale = if (thumbnail) ContentScale.Crop else ContentScale.FillWidth,
+        onError = { failed = true })
     if (open) Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         var zoom by remember { mutableFloatStateOf(1f) }
         var offset by remember { mutableStateOf(Offset.Zero) }
@@ -129,7 +152,7 @@ fun Attachment(file: File) {
             offset = if (zoom <= 1f) Offset.Zero else offset + pan
         }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AsyncImage(file, "Attachment", Modifier.fillMaxSize().graphicsLayer {
+            AsyncImage(model, "Attachment", Modifier.fillMaxSize().graphicsLayer {
                 scaleX = zoom; scaleY = zoom
                 translationX = offset.x; translationY = offset.y
             }.transformable(transform))

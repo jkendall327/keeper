@@ -13,8 +13,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 enum class Filter(val title: String) {
-    Inbox("Inbox"), All("All notes"), Tasks("TODO"), Pins("Pinned"), Sight("In sight"),
-    Archive("Archive"), Trash("Trash"), Pending("Unsynced")
+    Inbox("Inbox"), Tasks("TODO"), Archive("Archive"), Sight("In sight"), Trash("Trash"), All("All"),
+    Pins("Pinned"), Pending("Unsynced");
+
+    companion object {
+        val strip = listOf(Inbox, Tasks, Archive, Sight, Trash, All)
+    }
 }
 
 fun Note.matches(filter: Filter, query: String, selected: List<String>): Boolean {

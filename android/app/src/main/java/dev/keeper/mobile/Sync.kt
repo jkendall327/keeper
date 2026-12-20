@@ -40,10 +40,12 @@ class KeeperApp : Application(), ImageLoaderFactory {
     fun connection() = Connection(settings.getString("origin", BuildConfig.DEFAULT_ORIGIN).orEmpty(),
         settings.getString("token", "").orEmpty())
 
-    override fun newImageLoader() = ImageLoader.Builder(this).components {
-        if (android.os.Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory())
-        else add(GifDecoder.Factory())
-    }.build()
+    override fun newImageLoader() = ImageLoader.Builder(this)
+        .okHttpClient { OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build() }
+        .components {
+            if (android.os.Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory())
+            else add(GifDecoder.Factory())
+        }.build()
 
     override fun onCreate() {
         super.onCreate()

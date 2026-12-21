@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NoteId, TodoChange } from '../db/types.ts';
 import { useKeeperServices } from '../services.ts';
+import { ToastContext } from '../hooks/toast.ts';
 import { keeperKeys } from '../hooks/keeper-keys.ts';
 import { formatReminderDateTime } from '../utils/reminders.ts';
 import { Icon } from './Icon.tsx';
@@ -13,15 +14,10 @@ const TodoContext = createContext<{ busy: boolean; update: (action: Action) => v
 export function TodoProvider({ children }: { children: ReactNode }) {
   const { client } = useKeeperServices();
   const cache = useQueryClient();
-  const [last, setLast] = useState<Action | null>(null);
+  const notify = useContext(ToastContext);
   const mutation = useMutation({
     networkMode: 'always',
     mutationFn: ({ id, change }: Action) => client.todos.update(id, change),
-    onSuccess: (_, action) => {
-      const change = action.change;
-      const undo = 'completed' in change ? !change.completed : change.snoozedUntil === null;
-      setLast(undo ? null : action);
-    },
     onSettled: async (_, error, { change }) => {
       if (error === null && 'snoozedUntil' in change) {
         await cache.invalidateQueries({ queryKey: keeperKeys.todos });
@@ -30,28 +26,22 @@ export function TodoProvider({ children }: { children: ReactNode }) {
       }
     },
   });
-  useEffect(() => {
-    if (last === null) return;
-    const timer = window.setTimeout(() => { setLast(null); }, 8000);
-    return () => { window.clearTimeout(timer); };
-  }, [last]);
+  async function update(action: Action) {
+    try {
+      await mutation.mutateAsync(action);
+      const completed = 'completed' in action.change;
+      notify({
+        message: completed ? <s>{action.label}</s> : 'Hidden until tomorrow at 9 AM',
+        undo: () => mutation.mutateAsync({ ...action, change: completed ? { completed: false } : { snoozedUntil: null } }),
+      });
+    } catch {
+      notify({ message: 'Couldn’t update TODO.', error: true });
+    }
+  }
 
   return (
-    <TodoContext.Provider value={{ busy: mutation.isPending, update: mutation.mutate }}>
+    <TodoContext.Provider value={{ busy: mutation.isPending, update: action => { void update(action); } }}>
       {children}
-      {mutation.isError ? (
-        <div className={styles.notice} role="alert">
-          Couldn’t update TODO.
-          <button onClick={mutation.reset}>Dismiss</button>
-        </div>
-      ) : last !== null && (
-        <div className={styles.notice} role="status">
-          {'completed' in last.change ? <s>{last.label}</s> : <span>Hidden until tomorrow at 9 AM</span>}
-          <button disabled={mutation.isPending} onClick={() => {
-            mutation.mutate({ ...last, change: 'completed' in last.change ? { completed: false } : { snoozedUntil: null } });
-          }}>Undo</button>
-        </div>
-      )}
     </TodoContext.Provider>
   );
 }

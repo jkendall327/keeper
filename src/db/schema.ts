@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS notes (
   has_links  INTEGER NOT NULL DEFAULT 0,
   pinned     INTEGER NOT NULL DEFAULT 0,
   archived   INTEGER NOT NULL DEFAULT 0,
+  archived_before_completion INTEGER,
   trashed    INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -93,20 +94,6 @@ CREATE TABLE IF NOT EXISTS todo_snoozes (
   note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
   until_ms INTEGER NOT NULL
 );
-
-CREATE TRIGGER IF NOT EXISTS clear_todo_snooze
-AFTER UPDATE OF archived, trashed ON notes
-WHEN NEW.archived = 1 OR NEW.trashed = 1
-BEGIN
-  DELETE FROM todo_snoozes WHERE note_id = NEW.id;
-END;
-
-CREATE TRIGGER IF NOT EXISTS untag_todo
-AFTER DELETE ON note_tags
-WHEN OLD.tag_id IN (SELECT id FROM tags WHERE name = 'TODO' COLLATE NOCASE)
-BEGIN
-  DELETE FROM todo_snoozes WHERE note_id = OLD.note_id;
-END;
 
 -- Media
 CREATE TABLE IF NOT EXISTS media (

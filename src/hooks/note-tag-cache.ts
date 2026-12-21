@@ -1,5 +1,5 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
-import type { NoteId, NoteWithTags, Tag } from '../db/types.ts';
+import { TODO_TAG, type NoteId, type NoteWithTags, type Tag } from '../db/types.ts';
 
 export type TagChange = { add: Tag } | { remove: string };
 
@@ -31,7 +31,8 @@ export async function patchCachedNoteTags(
       return { ...note, tags: [...note.tags, change.add] };
     }
     const tags = note.tags.filter((tag) => tag.name !== change.remove);
-    return tags.length === note.tags.length ? note : { ...note, tags };
+    if (tags.length === note.tags.length) return note;
+    return change.remove.toUpperCase() === TODO_TAG ? { ...note, tags, todoCompleted: false } : { ...note, tags };
   };
 
   queryClient.setQueriesData<NoteWithTags[] | NoteWithTags | null>(filters, (cached) => {

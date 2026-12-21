@@ -3,7 +3,7 @@
   margin: 20px auto 0;
 }
 
-.heading, .row, .notice, .check {
+.heading, .row, .check {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -64,32 +64,4 @@
   margin: 0;
   cursor: pointer;
   accent-color: var(--color-accent);
-}
-
-.notice {
-  position: fixed;
-  z-index: 9000;
-  left: 50%;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  background: var(--surface-card);
-  border: 1px solid var(--color-border-soft);
-  border-radius: 12px;
-  box-shadow: 0 4px 18px #0002;
-  padding: 6px 10px 6px 16px;
-  width: max-content;
-  max-width: 85vw;
-  font-size: 0.9rem;
-}
-
-.notice s {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.notice button {
-  color: var(--color-accent);
-  background: transparent;
-  padding: 8px;
 }

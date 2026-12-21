@@ -32,6 +32,7 @@ export interface MobileState {
 }
 
 export interface Note {
+  todoCompleted?: boolean;
   revision?: number;
   id: NoteId;
   title: string;
@@ -174,6 +175,7 @@ export interface AutoTagRunResult {
 }
 
 export interface ArchiveTaggedNotesResult {
+  archivedIds: NoteId[];
   archivedNoteCount: number;
 }
 
@@ -276,18 +278,19 @@ export interface KeeperDB {
   createNote(input: CreateNoteInput, images?: NewMedia[]): Promise<NoteWithTags>;
   getNote(id: NoteId): Promise<NoteWithTags | null>;
   resolveNotes(ids: NoteId[]): Promise<NoteResolveResult[]>;
+  getOpenTodos(): Promise<NoteWithTags[]>;
   getTodoPreview(now: number): Promise<TodoPreview>;
   updateTodo(id: NoteId, change: TodoChange): Promise<boolean>;
   getInSight(): Promise<SightNote[]>;
-  keepInSight(id: NoteId, replaceId?: NoteId, autoExpire?: boolean): Promise<void>;
+  keepInSight(id: NoteId, replaceId?: NoteId, autoExpire?: boolean, restoreExpiry?: number | null): Promise<void>;
   dismissFromSight(id: NoteId): Promise<void>;
   getAllNotes(): Promise<NoteWithTags[]>;
   updateNote(input: UpdateNoteInput): Promise<NoteWithTags>;
   deleteNote(id: NoteId): Promise<void>;
   deleteNotes(ids: NoteId[]): Promise<void>;
-  archiveNotes(ids: NoteId[]): Promise<void>;
+  archiveNotes(ids: NoteId[], archived?: boolean): Promise<NoteId[]>;
   togglePinNote(id: NoteId): Promise<NoteWithTags>;
-  toggleArchiveNote(id: NoteId): Promise<NoteWithTags>;
+  toggleArchiveNote(id: NoteId): Promise<NoteWithTags & { reopenedTodo?: boolean }>;
 
   // Tags
   addTag(noteId: NoteId, tagName: string): Promise<NoteWithTags>;

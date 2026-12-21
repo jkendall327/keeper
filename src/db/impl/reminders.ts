@@ -8,10 +8,9 @@ import type {
 import { toNoteId } from "../types.ts";
 import type { SqlRow } from "../sqlite-db.ts";
 import type { KeeperDBContext } from "./context.ts";
-import { TODO_IDS } from "./todos.ts";
 
 // Preserve reminder details for Undo, but keep completed tasks quiet.
-const REMINDABLE = `n.trashed = 0 AND (n.archived = 0 OR n.id NOT IN (${TODO_IDS}))`;
+const REMINDABLE = "n.trashed = 0 AND n.archived_before_completion IS NULL";
 
 const LOCAL_DATE_TIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 

@@ -145,6 +145,7 @@ export function registerRoutes(
     return note;
   });
 
+  app.get("/api/views/todos", () => db.getOpenTodos());
   app.get("/api/todos", () => db.getTodoPreview(Date.now()));
 
   app.put<{ Params: { id: string }; Body: TodoChange | null | undefined }>("/api/todos/:id", async (req, reply) => {
@@ -166,16 +167,20 @@ export function registerRoutes(
 
   app.get("/api/in-sight", () => db.getInSight());
 
-  app.put<{ Params: { id: string }; Body: { replaceId?: string; autoExpire?: boolean } | undefined }>(
+  app.put<{ Params: { id: string }; Body: { replaceId?: string; autoExpire?: boolean; restoreExpiry?: number | null } | undefined }>(
     "/api/in-sight/:id",
     async (req, reply) => {
       const replaceId = req.body?.replaceId;
       const autoExpire = req.body?.autoExpire;
+      const restoreExpiry = req.body?.restoreExpiry;
+      if (restoreExpiry != null && !Number.isSafeInteger(restoreExpiry)) {
+        return reply.code(400).send({ error: "Invalid expiry" });
+      }
       if (autoExpire !== undefined && typeof autoExpire !== "boolean") {
         return reply.code(400).send({ error: "Invalid expiry option" });
       }
       try {
-        await db.keepInSight(toNoteId(req.params.id), replaceId === undefined ? undefined : toNoteId(replaceId), autoExpire);
+        await db.keepInSight(toNoteId(req.params.id), replaceId === undefined ? undefined : toNoteId(replaceId), autoExpire, restoreExpiry);
       } catch (error) {
         if (error instanceof SightConflict) return reply.code(409).send({ error: error.message });
         throw error;
@@ -248,12 +253,9 @@ export function registerRoutes(
     },
   );
 
-  app.post<{ Body: { ids: string[] } }>(
+  app.post<{ Body: { ids: string[]; archived?: boolean } }>(
     "/api/notes/archive",
-    async (req) => {
-      await db.archiveNotes(toNoteIds(req.body.ids));
-      return {};
-    },
+    (req) => db.archiveNotes(toNoteIds(req.body.ids), req.body.archived !== false),
   );
 
   app.post("/api/notes/deduplicate", async () => {

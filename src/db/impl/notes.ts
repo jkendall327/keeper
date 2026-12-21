@@ -46,7 +46,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
   }
 
   // Always called inside the same transaction as creation or replacement.
-  function keepInSight(id: NoteId, replaceId?: NoteId, autoExpire?: boolean) {
+  function keepInSight(id: NoteId, replaceId?: NoteId, autoExpire?: boolean, restoreExpiry?: number | null) {
     const time = Date.now();
     if (db.query("SELECT 1 FROM notes WHERE id = ? AND archived = 0 AND trashed = 0", [id]).length === 0) {
       throw new SightConflict("Note is no longer in the inbox");
@@ -60,9 +60,10 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       db.run("DELETE FROM in_sight WHERE note_id = ?", [replaceId]);
     }
     const timed = autoExpire ?? ctx.getAppSettingsSync().sightAutoExpire;
+    const expiresAt = restoreExpiry === undefined ? (timed ? time + SIGHT_DURATION_MS : null) : restoreExpiry;
     // A new rowid keeps renewals first regardless of whether they have a deadline.
     db.run("INSERT OR REPLACE INTO in_sight (note_id, expires_at) VALUES (?, ?)",
-      [id, timed ? time + SIGHT_DURATION_MS : null]);
+      [id, expiresAt]);
   }
 
   function writeText(id: NoteId, title: string, body: string) {
@@ -114,6 +115,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
         has_links: hasLinks === 1,
         pinned: input.pinned === true,
         archived: false,
+        todoCompleted: false,
         trashed: false,
         created_at: timestamp,
         updated_at: timestamp,
@@ -133,8 +135,8 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       })));
     },
 
-    keepInSight(id, replaceId, autoExpire) {
-      db.transaction(() => { keepInSight(id, replaceId, autoExpire); });
+    keepInSight(id, replaceId, autoExpire, restoreExpiry) {
+      db.transaction(() => { keepInSight(id, replaceId, autoExpire, restoreExpiry); });
       return Promise.resolve();
     },
 
@@ -270,17 +272,19 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       return Promise.resolve();
     },
 
-    archiveNotes(ids: NoteId[]): Promise<void> {
-      if (ids.length === 0) return Promise.resolve();
+    archiveNotes(ids: NoteId[], archived = true) {
+      if (ids.length === 0) return Promise.resolve([]);
       const placeholders = ids.map(() => "?").join(",");
-      db.run(
-        `UPDATE notes SET archived = 1 WHERE id IN (${placeholders})`,
-        ids,
+      // Only reverse actual changes. A later explicit completion takes precedence over Undo.
+      const rows = db.query(
+        `UPDATE notes SET archived = ? WHERE id IN (${placeholders})
+         AND archived <> ? AND archived_before_completion IS NULL RETURNING id`,
+        [Number(archived), ...ids, Number(archived)],
       );
-      return Promise.resolve();
+      return Promise.resolve(rows.map(row => toNoteId(ctx.rowString(row, "id"))));
     },
 
-    archiveTaggedNotes(): Promise<{ archivedNoteCount: number }> {
+    archiveTaggedNotes() {
       const archivedRows = db.query(
         `UPDATE notes
          SET archived = 1
@@ -292,7 +296,8 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
            )
          RETURNING id`,
       );
-      return Promise.resolve({ archivedNoteCount: archivedRows.length });
+      const archivedIds = archivedRows.map(row => toNoteId(ctx.rowString(row, "id")));
+      return Promise.resolve({ archivedNoteCount: archivedIds.length, archivedIds });
     },
 
     async togglePinNote(id: NoteId): Promise<NoteWithTags> {
@@ -305,14 +310,19 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       return Promise.resolve({ ...existing, pinned: !existing.pinned });
     },
 
-    async toggleArchiveNote(id: NoteId): Promise<NoteWithTags> {
+    async toggleArchiveNote(id: NoteId) {
       const existing = readNote(id);
       if (existing === null) throw new Error(`Note not found: ${String(id)}`);
 
       const newArchived = existing.archived ? 0 : 1;
       db.run("UPDATE notes SET archived = ? WHERE id = ?", [newArchived, id]);
 
-      return Promise.resolve({ ...existing, archived: !existing.archived });
+      return Promise.resolve({
+        ...existing,
+        archived: !existing.archived,
+        todoCompleted: false,
+        reopenedTodo: existing.todoCompleted === true,
+      });
     },
   };
 }

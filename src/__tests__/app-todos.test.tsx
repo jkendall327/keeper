@@ -79,7 +79,7 @@ it('prioritizes reminders, rotates remaining slots and preserves reminders throu
   await db.setReminder({ noteId: task.id, dueAtUtcMs: now, scheduledLocal: '2026-07-01T00:00', scheduledTimeZone: 'UTC' });
   for (let i = 0; i < 5; i++) await db.createNote({ body: String(i), initialTagNames: ['TODO'] });
   await db.createNote({ body: 'Recipe', initialTagNames: ['food'] });
-  expect(await db.archiveTaggedNotes()).toEqual({ archivedNoteCount: 1 });
+  expect(await db.archiveTaggedNotes()).toMatchObject({ archivedNoteCount: 1 });
   const preview = await db.getTodoPreview(now);
   expect(preview.total).toBe(6);
   expect(preview.items).toHaveLength(3);
@@ -125,4 +125,50 @@ it('offers TODO on an existing note before any tasks exist and reuses the sideba
   expect(await screen.findByPlaceholderText('Add a TODO...')).toBeVisible();
   expect(within(getSidebar()).getAllByRole('button', { name: 'TODO' })).toHaveLength(1);
   expect((await db.getTodoPreview(Date.now())).items).toMatchObject([{ label: 'Make soup' }]);
+});
+
+it('keeps archived tasks open with reminders and restores their archive state on completion undo', async () => {
+  const db = getTestDB();
+  const user = userEvent.setup();
+  const task = await db.createNote({ body: 'Call dentist', initialTagNames: ['TODO'] });
+  const due = Date.UTC(2040, 0, 1);
+  await db.setReminder({ noteId: task.id, dueAtUtcMs: due, scheduledLocal: '2040-01-01T00:00', scheduledTimeZone: 'UTC' });
+  await renderApp();
+  await user.click(await screen.findByRole('button', { name: 'Archive note' }));
+  await screen.findByText('Note archived');
+  expect(await db.getAllNotes()).toEqual([]);
+  expect(await db.getNextReminderDueAt()).toBe(due);
+  expect((await db.getTodoPreview(Date.now())).items).toMatchObject([{ id: task.id }]);
+  await user.click(within(getSidebar()).getByRole('button', { name: 'TODO' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Complete Call dentist' }));
+  await screen.findByText('No open TODOs');
+  expect(await db.getNextReminderDueAt()).toBeNull();
+  expect((await db.getTodoPreview(Date.now())).total).toBe(0);
+  await user.click(await screen.findByRole('button', { name: 'Undo' }));
+  await screen.findByRole('checkbox', { name: 'Complete Call dentist' });
+  expect(await db.getNote(task.id)).toMatchObject({ archived: true, todoCompleted: false });
+  expect(await db.getNextReminderDueAt()).toBe(due);
+});
+
+it('keeps the snooze when archiving and opens archived tasks from the new tab link', async () => {
+  const db = getTestDB();
+  const task = await db.createNote({ body: 'Collect parcel', initialTagNames: ['TODO'] });
+  const until = Date.now() + 3600000;
+  await db.updateTodo(task.id, { snoozedUntil: until });
+  await db.archiveNotes([task.id]);
+  expect(await db.getTodoPreview(Date.now())).toEqual({ total: 1, items: [] });
+  expect((await db.getTodoPreview(until)).items).toMatchObject([{ id: task.id }]);
+  await renderApp(`/todos#${task.id}`);
+  expect(await screen.findByRole('dialog', { name: 'Edit note' })).toBeVisible();
+});
+
+it.each(['remove', 'rename', 'delete'])('resets completion on TODO tag %s and reapplication', async operation => {
+  const db = getTestDB();
+  const task = await db.createNote({ body: 'Reopen', initialTagNames: ['TODO'] });
+  await db.updateTodo(task.id, { completed: true });
+  if (operation === 'remove') await db.removeTag(task.id, 'TODO');
+  if (operation === 'rename') await db.renameTag('TODO', 'done');
+  if (operation === 'delete') await db.deleteTag(task.tags[0]?.id ?? -1);
+  await db.addTag(task.id, 'TODO');
+  expect(await db.getOpenTodos()).toMatchObject([{ id: task.id, archived: true, todoCompleted: false }]);
 });

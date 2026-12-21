@@ -41,12 +41,13 @@ interface SearchRequestOptions extends RequestOptions {
 
 export interface KeeperClient {
   todos: {
+    list(options?: RequestOptions): Promise<NoteWithTags[]>;
     preview(options?: RequestOptions): Promise<TodoPreview>;
     update(id: NoteId, change: TodoChange): Promise<void>;
   };
   sight: {
     list(options?: RequestOptions): Promise<SightNote[]>;
-    keep(id: NoteId, replaceId?: NoteId, autoExpire?: boolean): Promise<void>;
+    keep(id: NoteId, replaceId?: NoteId, autoExpire?: boolean, restoreExpiry?: number | null): Promise<void>;
     dismiss(id: NoteId): Promise<void>;
   };
   notes: {
@@ -57,7 +58,7 @@ export interface KeeperClient {
     update(input: UpdateNoteInput): Promise<NoteWithTags>;
     delete(id: NoteId): Promise<void>;
     deleteMany(ids: NoteId[]): Promise<void>;
-    archiveMany(ids: NoteId[]): Promise<void>;
+    archiveMany(ids: NoteId[], archived?: boolean): Promise<NoteId[]>;
     deduplicate(): Promise<{ removedNoteCount: number }>;
     archiveTagged(): Promise<ArchiveTaggedNotesResult>;
     trash(id: NoteId): Promise<void>;
@@ -65,7 +66,7 @@ export interface KeeperClient {
     restore(id: NoteId): Promise<void>;
     restoreMany(ids: NoteId[]): Promise<void>;
     togglePin(id: NoteId): Promise<NoteWithTags>;
-    toggleArchive(id: NoteId): Promise<NoteWithTags>;
+    toggleArchive(id: NoteId): Promise<NoteWithTags & { reopenedTodo?: boolean }>;
   };
   tags: {
     list(options?: RequestOptions): Promise<Tag[]>;
@@ -156,12 +157,13 @@ function withSignal(options?: RequestOptions): RequestInit | undefined {
 export function createHttpClient(fetchFn: FetchFn = (...args) => globalThis.fetch(...args)): KeeperClient {
   return {
     todos: {
+      list: (options) => fetchJson<NoteWithTags[]>(fetchFn, '/api/views/todos', withSignal(options)),
       preview: (options) => fetchJson<TodoPreview>(fetchFn, '/api/todos', withSignal(options)),
       update: (id, change) => fetchVoid(fetchFn, `/api/todos/${id}`, jsonOpts('PUT', change)),
     },
     sight: {
       list: (options) => fetchJson<SightNote[]>(fetchFn, '/api/in-sight', withSignal(options)),
-      keep: (id, replaceId, autoExpire) => fetchVoid(fetchFn, `/api/in-sight/${id}`, jsonOpts('PUT', { replaceId, autoExpire })),
+      keep: (id, replaceId, autoExpire, restoreExpiry) => fetchVoid(fetchFn, `/api/in-sight/${id}`, jsonOpts('PUT', { replaceId, autoExpire, restoreExpiry })),
       dismiss: (id) => fetchVoid(fetchFn, `/api/in-sight/${id}`, { method: 'DELETE' }),
     },
     notes: {
@@ -199,7 +201,7 @@ export function createHttpClient(fetchFn: FetchFn = (...args) => globalThis.fetc
       },
       delete: (id) => fetchVoid(fetchFn, `/api/notes/${id}`, { method: 'DELETE' }),
       deleteMany: (ids) => fetchVoid(fetchFn, '/api/notes/delete', jsonOpts('POST', { ids })),
-      archiveMany: (ids) => fetchVoid(fetchFn, '/api/notes/archive', jsonOpts('POST', { ids })),
+      archiveMany: (ids, archived) => fetchJson<NoteId[]>(fetchFn, '/api/notes/archive', jsonOpts('POST', { ids, archived })),
       deduplicate: () => fetchJson<{ removedNoteCount: number }>(fetchFn, '/api/notes/deduplicate', { method: 'POST' }),
       archiveTagged: () => fetchJson<ArchiveTaggedNotesResult>(fetchFn, '/api/notes/archive-tagged', { method: 'POST' }),
       trash: (id) => fetchVoid(fetchFn, `/api/notes/${id}/trash`, { method: 'POST' }),

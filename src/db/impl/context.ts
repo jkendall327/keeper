@@ -125,6 +125,7 @@ export function createKeeperDBContext(deps: KeeperDBDeps): KeeperDBContext {
       has_links: rowSqliteBool(row, "has_links"),
       pinned: rowSqliteBool(row, "pinned"),
       archived: rowSqliteBool(row, "archived"),
+      todoCompleted: row["archived_before_completion"] !== null,
       trashed: rowSqliteBool(row, "trashed"),
       created_at: rowString(row, "created_at"),
       updated_at: rowString(row, "updated_at"),

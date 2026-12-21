@@ -155,7 +155,7 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
           </button>
         </div>
       )}
-      {!note.archived && !note.trashed && note.tags.some(isTodoTag) && (
+      {note.todoCompleted !== true && !note.trashed && note.tags.some(isTodoTag) && (
         <TodoCheck card id={note.id} label={note.title !== '' ? note.title : note.body.slice(0, 120)} />
       )}
       {note.title !== '' && <h3 className={styles.title}>{highlightText(note.title, searchQuery, substringSearch)}</h3>}

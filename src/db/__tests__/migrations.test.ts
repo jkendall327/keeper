@@ -22,6 +22,26 @@ function triggerSql(db: ReturnType<typeof createTestDb>, triggerName: string): s
 }
 
 describe("database migrations", () => {
+  it("reopens legacy archived TODOs in place and keeps later completions closed across startup", async () => {
+    const db = createTestDb();
+    migrate(db);
+    db.execRaw(`
+      DROP TRIGGER untag_todo;
+      DROP TRIGGER reopen_todo;
+      ALTER TABLE notes DROP COLUMN archived_before_completion;
+      INSERT INTO notes (id, body, archived) VALUES ('old', 'Task', 1);
+      INSERT INTO tags (name) VALUES ('TODO');
+      INSERT INTO note_tags SELECT 'old', id FROM tags WHERE name = 'TODO';
+      PRAGMA user_version = 10;
+    `);
+    const api = createKeeperDB({ db, generateId: () => "test", now: () => "2026-01-01" });
+    expect(await api.getOpenTodos()).toMatchObject([{ id: "old", archived: true }]);
+    await api.updateTodo(toNoteId("old"), { completed: true });
+    migrate(db);
+    expect(await api.getOpenTodos()).toEqual([]);
+    expect(await api.getArchivedNotes()).toMatchObject([{ id: "old", todoCompleted: true }]);
+  });
+
   it("extends only live v6 timers and still removes untimed items on archive or deletion", () => {
     const db = createTestDb();
     migrate(db);

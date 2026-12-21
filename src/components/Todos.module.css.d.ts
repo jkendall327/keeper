@@ -3,7 +3,6 @@ declare const styles: {
   readonly "due": string;
   readonly "heading": string;
   readonly "label": string;
-  readonly "notice": string;
   readonly "row": string;
   readonly "todos": string;
 };

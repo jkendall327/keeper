@@ -8,9 +8,18 @@ const ROTATION_MS = 2 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LIMIT = 3;
 
-export function createTodoMethods(ctx: KeeperDBContext): Pick<KeeperDB, "getTodoPreview" | "updateTodo"> {
+export function createTodoMethods(ctx: KeeperDBContext): Pick<KeeperDB, "getOpenTodos" | "getTodoPreview" | "updateTodo"> {
   const { db, rowString, rowNumber } = ctx;
   return {
+    getOpenTodos() {
+      const rows = db.query(
+        `SELECT n.* FROM (SELECT DISTINCT note_id FROM (${TODO_IDS})) todo CROSS JOIN notes n ON n.id = todo.note_id
+         WHERE n.archived_before_completion IS NULL AND n.trashed = 0
+         ORDER BY n.archived, n.pinned DESC, n.updated_at DESC, n.rowid DESC`,
+      );
+      return Promise.resolve(ctx.withTagsBatch(rows.map(ctx.rowToNote)));
+    },
+
     getTodoPreview(now) {
       // Read only task IDs and times. Fetch text for the three visible rows below.
       const rows = db.query(
@@ -18,7 +27,7 @@ export function createTodoMethods(ctx: KeeperDBContext): Pick<KeeperDB, "getTodo
          FROM (SELECT DISTINCT note_id FROM (${TODO_IDS})) todo CROSS JOIN notes n ON n.id = todo.note_id
          LEFT JOIN reminders r ON r.note_id = n.id
          LEFT JOIN todo_snoozes s ON s.note_id = n.id
-         WHERE n.archived = 0 AND n.trashed = 0
+         WHERE n.archived_before_completion IS NULL AND n.trashed = 0
          ORDER BY r.due_at_utc_ms IS NULL, r.due_at_utc_ms, n.rowid DESC`,
       );
       const eligible = rows.filter(row => row["until_ms"] === null || rowNumber(row, "until_ms") <= now);
@@ -52,11 +61,17 @@ export function createTodoMethods(ctx: KeeperDBContext): Pick<KeeperDB, "getTodo
     updateTodo(id, change) {
       // A stale tab must never archive a note that is no longer a task.
       const updated = db.transaction(() => {
-        const note = db.query(`SELECT archived FROM notes WHERE id = ? AND trashed = 0 AND id IN (${TODO_IDS})`, [id])[0];
+        const note = db.query(`SELECT archived_before_completion FROM notes WHERE id = ? AND trashed = 0 AND id IN (${TODO_IDS})`, [id])[0];
         if (note === undefined) return false;
         if ("completed" in change) {
-          db.run("UPDATE notes SET archived = ? WHERE id = ?", [change.completed ? 1 : 0, id]);
-        } else if (rowNumber(note, "archived") === 1) {
+          if (change.completed) {
+            if (note["archived_before_completion"] !== null) return false;
+            db.run("UPDATE notes SET archived_before_completion = archived, archived = 1 WHERE id = ?", [id]);
+          } else {
+            if (note["archived_before_completion"] === null) return false;
+            db.run("UPDATE notes SET archived = archived_before_completion, archived_before_completion = NULL WHERE id = ?", [id]);
+          }
+        } else if (note["archived_before_completion"] !== null) {
           return false;
         } else if (change.snoozedUntil === null) {
           db.run("DELETE FROM todo_snoozes WHERE note_id = ?", [id]);

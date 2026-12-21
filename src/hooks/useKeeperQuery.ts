@@ -9,7 +9,6 @@ import {
   useSuspenseQuery,
   type QueryClient,
 } from '@tanstack/react-query';
-import { isTodoTag } from '../db/types.ts';
 import { useKeeperServices } from '../services.ts';
 import type { KeeperClient, NoteDraft } from '../db/db-client.ts';
 import type {
@@ -48,10 +47,10 @@ export function shareNotesById(oldData: unknown, newData: unknown): unknown {
   return unchanged ? oldData : notes;
 }
 
-function inboxOptions(client: KeeperClient) {
+function listOptions(client: KeeperClient, todos = false) {
   return queryOptions({
-    queryKey: keeperKeys.inbox,
-    queryFn: ({ signal }) => client.notes.list({ signal: startupSignal(signal) }),
+    queryKey: todos ? keeperKeys.view('todos') : keeperKeys.inbox,
+    queryFn: ({ signal }) => (todos ? client.todos : client.notes).list({ signal: startupSignal(signal) }),
     structuralSharing: shareNotesById,
   });
 }
@@ -80,7 +79,7 @@ export function useKeeperStartup() {
   // Start prerequisites together and explicitly render the loading state. Using
   // Suspense here also adds React's fallback-reveal throttle to fast responses.
   const results = useQueries({
-    queries: [tagsOptions(client), settingsOptions(client), inboxOptions(client)],
+    queries: [tagsOptions(client), settingsOptions(client), listOptions(client)],
   });
   const missing = results.filter(result => result.data === undefined);
   return {
@@ -94,7 +93,7 @@ export function useKeeperStartup() {
 
 export function useInboxNotes() {
   const { client } = useKeeperServices();
-  return useSuspenseQuery(inboxOptions(client));
+  return useSuspenseQuery(listOptions(client));
 }
 
 export function useBackupNotice() {
@@ -135,7 +134,8 @@ export function useDisplayedNotes(
 ) {
   const { client } = useKeeperServices();
   const trimmedSearchQuery = searchQuery.trim();
-  const inboxQuery = useInboxNotes();
+  // Wait for the initial list before the modal host resolves a /todos#id link.
+  const listQuery = useSuspenseQuery(listOptions(client, activeFilter.type === 'todos'));
   const viewKey = getViewKey(activeFilter, trimmedSearchQuery);
 
   const viewQuery = useQuery({
@@ -175,11 +175,12 @@ export function useDisplayedNotes(
 
   if (activeFilter.type === 'todos') {
     const search = trimmedSearchQuery.toLocaleLowerCase();
-    return inboxQuery.data.filter(note => note.tags.some(isTodoTag) &&
-      (search === '' || `${note.title}\n${note.body}`.toLocaleLowerCase().includes(search)));
+    const todos = listQuery.data;
+    return search === '' ? todos : todos.filter(note =>
+      `${note.title}\n${note.body}`.toLocaleLowerCase().includes(search));
   }
   if (trimmedSearchQuery === '') {
-    if (activeFilter.type === 'all') return inboxQuery.data;
+    if (activeFilter.type === 'all') return listQuery.data;
     if (activeFilter.type === 'chat') return EMPTY_NOTES;
     if (activeFilter.type === 'reminders') return reminderEntries.map((entry) => entry.note);
   }
@@ -405,7 +406,7 @@ export function useNoteMutations() {
   });
   const deleteNote = useMutation({ mutationFn: (id: NoteId) => client.notes.delete(id), onSuccess: invalidateNotes });
   const deleteNotes = useMutation({ mutationFn: (ids: NoteId[]) => client.notes.deleteMany(ids), onSuccess: invalidateNotes });
-  const archiveNotes = useMutation({ mutationFn: (ids: NoteId[]) => client.notes.archiveMany(ids), onSuccess: invalidateNotes });
+  const archiveNotes = useMutation({ mutationFn: async (ids: NoteId[]) => { await client.notes.archiveMany(ids); }, onSuccess: invalidateNotes });
   const deduplicateNotes = useMutation({ mutationFn: () => client.notes.deduplicate(), onSuccess: invalidateNotesAndTags });
   const archiveTaggedNotes = useMutation({
     mutationFn: () => client.notes.archiveTagged(),

@@ -459,12 +459,13 @@ describe('Streaming', () => {
 function localKeeperClient(db: KeeperDB): KeeperClient {
   return {
     todos: {
+      list: () => db.getOpenTodos(),
       preview: () => db.getTodoPreview(Date.now()),
       update: async (id, change) => { await db.updateTodo(id, change); },
     },
     sight: {
       list: () => db.getInSight(),
-      keep: (id, replaceId, autoExpire) => db.keepInSight(id, replaceId, autoExpire),
+      keep: (id, replaceId, autoExpire, restoreExpiry) => db.keepInSight(id, replaceId, autoExpire, restoreExpiry),
       dismiss: (id) => db.dismissFromSight(id),
     },
     notes: {
@@ -475,7 +476,7 @@ function localKeeperClient(db: KeeperDB): KeeperClient {
       update: (input) => db.updateNote(input),
       delete: (id) => db.deleteNote(id),
       deleteMany: (ids) => db.deleteNotes(ids),
-      archiveMany: (ids) => db.archiveNotes(ids),
+      archiveMany: (ids, archived) => db.archiveNotes(ids, archived),
       deduplicate: () => db.deduplicateNotes(),
       archiveTagged: () => db.archiveTaggedNotes(),
       trash: (id) => db.trashNote(id),

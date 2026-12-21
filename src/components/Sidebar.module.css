@@ -154,6 +154,7 @@
 }
 
 .footer {
+  anchor-name: --sidebar-footer;
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid var(--color-border-muted);

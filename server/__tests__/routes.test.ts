@@ -180,7 +180,7 @@ describe("Fastify API routes", () => {
 
     const archived = await app.inject({ method: "POST", url: "/api/notes/archive-tagged" });
     expect(archived.statusCode).toBe(200);
-    expect(parseJson(archived)).toEqual({ archivedNoteCount: 1 });
+    expect(parseJson(archived)).toEqual({ archivedNoteCount: 1, archivedIds: ["test-id-1"] });
 
     const activeNotes = parseJson(await app.inject({ method: "GET", url: "/api/notes" })) as NoteDto[];
     expect(activeNotes.map((note) => note.body)).toEqual(["plain"]);

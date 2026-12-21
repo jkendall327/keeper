@@ -121,6 +121,30 @@ ${SIGHT_SCHEMA_SQL}
       `);
     },
   },
+  {
+    version: 11,
+    name: "track TODO completion independently of archiving",
+    up: (db) => {
+      // Legacy archives have no explicit completion record, so keep their TODOs open.
+      // For new completions store the archive flag to restore on Undo.
+      addColumnIfMissing(db, "notes", "archived_before_completion", "archived_before_completion INTEGER");
+      db.execRaw(`
+        DROP TRIGGER IF EXISTS clear_todo_snooze;
+        DROP TRIGGER IF EXISTS untag_todo;
+        CREATE TRIGGER untag_todo AFTER DELETE ON note_tags
+        WHEN OLD.tag_id IN (SELECT id FROM tags WHERE name = 'TODO' COLLATE NOCASE)
+        BEGIN
+          DELETE FROM todo_snoozes WHERE note_id = OLD.note_id;
+          UPDATE notes SET archived_before_completion = NULL WHERE id = OLD.note_id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS reopen_todo AFTER UPDATE OF archived ON notes
+        WHEN NEW.archived = 0 AND NEW.archived_before_completion IS NOT NULL
+        BEGIN
+          UPDATE notes SET archived_before_completion = NULL WHERE id = NEW.id;
+        END;
+      `);
+    },
+  },
 ];
 
 export const CURRENT_SCHEMA_VERSION =

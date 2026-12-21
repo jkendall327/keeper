@@ -1,4 +1,4 @@
-import type { KeeperDB, NoteId, NoteWithTags, Tag } from "../types.ts";
+import { isTodoTag, TODO_TAG, type KeeperDB, type NoteId, type NoteWithTags, type Tag } from "../types.ts";
 import type { KeeperDBContext } from "./context.ts";
 
 export function createTagMethods(
@@ -17,6 +17,13 @@ export function createTagMethods(
   | "getAllTags"
 > {
   const { db, ensureTag, getTagsForNote, rowNumber, rowToTag } = ctx;
+
+  // Renaming or deleting the tag itself can bypass the note_tags deletion trigger.
+  function clearTodoState(tagId: number) {
+    const tasks = "SELECT note_id FROM note_tags WHERE tag_id = ?";
+    db.run(`DELETE FROM todo_snoozes WHERE note_id IN (${tasks})`, [tagId]);
+    db.run(`UPDATE notes SET archived_before_completion = NULL WHERE id IN (${tasks})`, [tagId]);
+  }
 
   return {
     async addTag(noteId: NoteId, tagName: string): Promise<NoteWithTags> {
@@ -44,7 +51,10 @@ export function createTagMethods(
         [noteId, tagName],
       );
 
-      return { ...existing, tags: getTagsForNote(noteId) };
+      const tags = getTagsForNote(noteId);
+      return tags.some(isTodoTag)
+        ? { ...existing, tags }
+        : { ...existing, tags, todoCompleted: false };
     },
 
     addTagToNotes(noteIds: NoteId[], tagName: string): Promise<void> {
@@ -94,6 +104,10 @@ export function createTagMethods(
       if (oldName === newName) return Promise.resolve();
 
       db.transaction(() => {
+        if (oldName.toUpperCase() === TODO_TAG && newName.toUpperCase() !== TODO_TAG) {
+          const old = db.query("SELECT id FROM tags WHERE name = ?", [oldName])[0];
+          if (old !== undefined) clearTodoState(rowNumber(old, "id"));
+        }
         const existingRows = db.query("SELECT id FROM tags WHERE name = ?", [
           newName,
         ]);
@@ -140,7 +154,12 @@ export function createTagMethods(
     },
 
     deleteTag(tagId: number): Promise<void> {
-      db.run("DELETE FROM tags WHERE id = ?", [tagId]);
+      db.transaction(() => {
+        if (db.query("SELECT 1 FROM tags WHERE id = ? AND name = ? COLLATE NOCASE", [tagId, TODO_TAG]).length > 0) {
+          clearTodoState(tagId);
+        }
+        db.run("DELETE FROM tags WHERE id = ?", [tagId]);
+      });
       return Promise.resolve();
     },
 

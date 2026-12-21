@@ -173,7 +173,7 @@ describe('Note archiving', () => {
     await api.toggleArchiveNote(alreadyArchived.id);
     await api.trashNote(trashed.id);
 
-    await expect(api.archiveTaggedNotes()).resolves.toEqual({ archivedNoteCount: 1 });
+    await expect(api.archiveTaggedNotes()).resolves.toEqual({ archivedNoteCount: 1, archivedIds: [tagged.id] });
 
     const taggedAfter = await api.getNote(tagged.id);
     const plainAfter = await api.getNote(plain.id);

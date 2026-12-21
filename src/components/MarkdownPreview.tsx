@@ -7,6 +7,7 @@ import styles from './MarkdownPreview.module.css';
 
 interface MarkdownPreviewProps {
   content: string;
+  requireImage?: boolean;
   searchQuery?: string;
   substringSearch?: boolean;
   onCheckboxToggle?: (newContent: string) => void;
@@ -110,6 +111,7 @@ function taskCheckboxMarkers(content: string): TaskCheckboxMarker[] {
 
 export function MarkdownPreview({
   content,
+  requireImage = false,
   onCheckboxToggle,
   className = '',
   searchQuery = '',
@@ -163,6 +165,8 @@ export function MarkdownPreview({
       handlers.forEach((cleanup) => { cleanup(); });
     };
   }, [content, onCheckboxToggle, html]);
+
+  if (requireImage && !html.includes('<img ')) return null;
 
   return (
     <div

@@ -196,10 +196,13 @@ export function NoteModalEditor({
           });
         }}
       />
-      {body.includes('media://') && (
-        <div className={styles.livePreview}>
-          <MarkdownPreview content={body} onCheckboxToggle={onToggle} />
-        </div>
+      {body.includes('![') && (
+        <MarkdownPreview
+          className={styles.livePreview}
+          content={body}
+          requireImage
+          onCheckboxToggle={onToggle}
+        />
       )}
       <NoteModalImagePreview
         body={body}

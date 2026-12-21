@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { renderApp } from './app-test-utils';
+import { getTestDB, renderApp } from './app-test-utils';
 
 describe('App markdown editing', () => {
   async function openModalWithBody(user: ReturnType<typeof userEvent.setup>, body: string) {
@@ -52,6 +52,25 @@ describe('App markdown editing', () => {
     bodyInput.setSelectionRange(7, 16);
     await user.keyboard('{Enter}');
     expect(bodyInput).toHaveValue('- first\n-  tail');
+  });
+
+  it('shows the same linked GIF in the grid and the editor until the image markup is removed', async () => {
+    const user = userEvent.setup();
+    const url = 'https://example.com/loop.gif?x=1&y=2';
+    const image = `![GIF](${url})`;
+    await getTestDB().updateAppSettings({ linkPreviewFetchEnabled: false });
+    await getTestDB().createNote({ body: `Caption\n\n${image}` });
+    await renderApp();
+
+    const thumbnail = await screen.findByAltText('GIF');
+    expect(thumbnail).toHaveAttribute('src', url);
+    await user.click(thumbnail);
+    const editor = within(screen.getByRole('dialog', { name: 'Edit note' }));
+    expect(editor.getByAltText('GIF')).toHaveAttribute('src', url);
+
+    fireEvent.change(editor.getByPlaceholderText('Note'), { target: { value: '`' + image + '`' } });
+    expect(editor.queryByAltText('GIF')).toBeNull();
+    expect(editor.queryByText(image)).toBeNull();
   });
 
   it('keeps text typed while an image paste is still loading', async () => {

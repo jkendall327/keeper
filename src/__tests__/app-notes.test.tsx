@@ -24,6 +24,7 @@ it('opens and edits a note in modal', async () => {
 
   // Create a note
   const input = await screen.findByPlaceholderText('Take a note...');
+  expect(input).toHaveAttribute('spellcheck', 'true');
   await user.type(input, 'Original text');
   await user.keyboard('{Enter}');
 
@@ -34,6 +35,7 @@ it('opens and edits a note in modal', async () => {
   // Edit in modal
   const titleInput = await screen.findByPlaceholderText('Title');
   const bodyInput = await screen.findByPlaceholderText('Note');
+  expect(bodyInput).toHaveAttribute('spellcheck', 'true');
 
   await user.clear(titleInput);
   await user.type(titleInput, 'My Title');

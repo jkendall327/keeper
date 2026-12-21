@@ -55,12 +55,10 @@ export function AppHeader({
   const handleAddTagToSelectedNotes = async (noteIds: NoteId[], tagName: string) => {
     await onAddTagToNotes(noteIds, tagName);
     setShowBulkTagApplier(false);
-    clearSelection();
   };
   const handleRemoveTagFromSelectedNotes = async (noteIds: NoteId[], tagName: string) => {
     await onRemoveTagFromNotes(noteIds, tagName);
     setShowBulkTagApplier(false);
-    clearSelection();
   };
 
   const handleDeduplicate = async () => {

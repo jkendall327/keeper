@@ -186,6 +186,7 @@ export function NoteModalEditor({
         ref={textareaRef}
         className={styles.bodyInput}
         placeholder="Note"
+        spellCheck
         value={body}
         onChange={handleBodyChange}
         onKeyDown={handleBodyKeyDown}

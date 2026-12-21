@@ -300,7 +300,7 @@ it('plain click in selection mode toggles selection instead of opening modal', a
   });
 });
 
-it.each(['add', 'remove'])('keeps the label menu closed after bulk %s and rectangle reselection', async (operation) => {
+it.each(['add', 'remove'])('keeps notes selected after bulk label %s and closes the menu', async (operation) => {
   const user = userEvent.setup();
   const db = getTestDB();
   await db.createNote({ body: 'Note to label', initialTagNames: operation === 'remove' ? ['foo'] : [] });
@@ -322,14 +322,44 @@ it.each(['add', 'remove'])('keeps the label menu closed after bulk %s and rectan
   const checkbox = await screen.findByRole('checkbox', { name: 'foo' });
   expect(checkbox).toHaveProperty('checked', operation === 'remove');
   await user.click(checkbox);
-  await waitFor(() => { expect(screen.queryByText('1 selected')).not.toBeInTheDocument(); });
+  await waitFor(() => { expect(screen.queryByPlaceholderText('Enter label name')).not.toBeInTheDocument(); });
+  expect(getNoteCardByText('Note to label')).toHaveAttribute('aria-pressed', 'true');
 
+  await user.keyboard('{Escape}');
+  expect(screen.queryByText('1 selected')).not.toBeInTheDocument();
   selectWithRectangle();
   expect(screen.getByText('1 selected')).toBeInTheDocument();
   expect(screen.queryByPlaceholderText('Enter label name')).not.toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: 'Label' }));
   expect(await screen.findByRole('checkbox', { name: 'foo' })).toHaveProperty('checked', operation === 'add');
+});
+
+it('archives the same selection immediately after creating a bulk label', async () => {
+  const user = userEvent.setup();
+  const db = getTestDB();
+  await db.createNote({ body: 'First' });
+  await db.createNote({ body: 'Second' });
+  await db.createNote({ body: 'Leave alone' });
+  await renderApp();
+
+  await user.keyboard('{Control>}');
+  await user.click(await screen.findByText('First'));
+  await user.click(screen.getByText('Second'));
+  await user.keyboard('{/Control}');
+  await user.click(screen.getByTitle('Label'));
+  await user.type(screen.getByPlaceholderText('Enter label name'), 'work{Enter}');
+  await waitFor(() => { expect(screen.queryByPlaceholderText('Enter label name')).not.toBeInTheDocument(); });
+  expect(screen.getByText('2 selected')).toBeVisible();
+
+  await user.click(screen.getByTitle('Archive'));
+  await screen.findByText('2 notes archived');
+  expect(screen.getByText('Leave alone')).toBeVisible();
+  expect(screen.queryByText('2 selected')).not.toBeInTheDocument();
+  expect(await db.getArchivedNotes()).toMatchObject([
+    { body: 'Second', tags: [{ name: 'work' }] },
+    { body: 'First', tags: [{ name: 'work' }] },
+  ]);
 });
 
 it('clears selected notes that leave the active filtered view', async () => {

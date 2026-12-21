@@ -261,7 +261,7 @@ function SightPage() {
           else apply({ action: 'create', ...input, saved: clearDraft });
         }}>
           <ImagePicker draft={draft} disabled={busy} onPick={attach} />
-          <input ref={caption} placeholder="Add a thought…" aria-label="Add a thought" value={body} readOnly={busy}
+          <input ref={caption} placeholder="Add a thought…" aria-label="Add a thought" value={body} readOnly={busy} spellCheck
             onChange={event => { if (!createTodo.isIdle) resetTodo(); setBody(event.target.value); }} />
           <button type="button" title="Pin in Keeper" aria-label="Pin in Keeper" aria-pressed={pinned} disabled={busy}
             onClick={() => { setPinned(!pinned); }}>

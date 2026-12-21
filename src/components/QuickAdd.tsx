@@ -83,6 +83,7 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, QuickAddProps>(
           ref={textareaRef}
           className={styles.input}
           placeholder={todo ? "Add a TODO..." : "Take a note..."}
+          spellCheck
           value={body}
           onChange={(e) => { changeBody(e.target.value); }}
           readOnly={uploading}

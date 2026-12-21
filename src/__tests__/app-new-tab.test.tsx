@@ -33,6 +33,7 @@ it('renders only the five selected notes, captures a pinned replacement and leav
   expect(screen.queryByText('Hidden')).toBeNull();
   expect(list).not.toHaveBeenCalled();
   const input = screen.getByRole('textbox');
+  expect(input).toHaveAttribute('spellcheck', 'true');
   expect(input).not.toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'Pin in Keeper' }));
   await user.type(input, 'Buy a frame{Enter}');

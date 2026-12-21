@@ -159,14 +159,15 @@ fun Library(app: KeeperApp) {
         snackbar.currentSnackbarData?.dismiss()
         scope.launch { snackbar.showSnackbar(text) }
     }
-    fun change(targets: List<Note>, feedback: String, apply: (Note) -> Note, undo: (Note, Note) -> Note) {
+    fun change(targets: List<Note>, feedback: String, apply: (Note) -> Note, undo: (Note, Note) -> Note,
+               keepSelection: Boolean = false) {
         scope.launch {
             try {
                 val originals = withContext(Dispatchers.IO) {
                     app.store.change(targets.map { it.id }, apply).associateBy { it.id }
                 }
                 selected = null
-                marked = arrayListOf()
+                if (!keepSelection) marked = arrayListOf()
                 if (originals.isEmpty()) return@launch
                 view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 app.sync()
@@ -186,7 +187,7 @@ fun Library(app: KeeperApp) {
     tagging?.let { targets ->
         BulkTags(targets, options, { tagging = null }) { edits ->
             tagging = null
-            change(targets, "Tags updated", edits::apply, edits::undo)
+            change(targets, "Tags updated", edits::apply, edits::undo, keepSelection = true)
         }
     }
     fun toggle(note: Note, offset: Int) {

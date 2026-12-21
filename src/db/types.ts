@@ -147,7 +147,16 @@ export interface SearchResult extends NoteWithTags {
   rank: number;
 }
 
-export interface SearchOptions {
+export interface SearchFilters {
+  tags?: number[];
+  match?: "any";
+  count?: "none" | "multiple";
+  links?: true;
+  scope?: "inbox" | "archive" | "trash";
+  duplicates?: true;
+}
+
+export interface SearchOptions extends SearchFilters {
   trashed?: boolean;
 }
 

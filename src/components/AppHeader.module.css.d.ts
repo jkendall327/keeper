@@ -6,7 +6,6 @@ declare const styles: {
   readonly "deleteButton": string;
   readonly "hamburgerButton": string;
   readonly "header": string;
-  readonly "search": string;
   readonly "status": string;
   readonly "tagButtonWrap": string;
 };

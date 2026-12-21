@@ -1,4 +1,4 @@
-import { Sidebar } from '../Sidebar.tsx';
+import { Sidebar, type FilterType } from '../Sidebar.tsx';
 import { useKeeperRouteState } from '../../hooks/useKeeperRouteState.ts';
 import { useReminderSummary, useTagMutations, useTags } from '../../hooks/useKeeperQuery.ts';
 
@@ -22,12 +22,15 @@ export function SidebarContainer({
   const { data: allTags } = useTags();
   const { deleteTag, renameTag, updateTagIcon } = useTagMutations();
   const { data: reminderSummary = { unreadCount: 0 } } = useReminderSummary();
-  const { activeFilter, navigateToFilter } = useKeeperRouteState();
+  const { activeFilter, filters, navigateToFilter } = useKeeperRouteState();
+  const sidebarFilter: FilterType = filters.scope === 'trash' || filters.scope === 'archive'
+    ? { type: filters.scope }
+    : activeFilter;
 
   return (
     <Sidebar
       tags={allTags}
-      activeFilter={activeFilter}
+      activeFilter={sidebarFilter}
       advancedModeEnabled={advancedModeEnabled}
       unreadReminderCount={reminderSummary.unreadCount}
       onFilterChange={(filter) => {

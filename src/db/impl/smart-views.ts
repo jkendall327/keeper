@@ -1,6 +1,12 @@
 import type { KeeperDB, NoteWithTags } from "../types.ts";
 import type { KeeperDBContext } from "./context.ts";
 
+export const duplicateJoin = `JOIN (
+  SELECT body, MAX(updated_at) AS group_updated_at
+  FROM notes WHERE trashed = ? GROUP BY body HAVING COUNT(*) > 1
+) duplicate ON duplicate.body = n.body`;
+export const duplicateOrder = "duplicate.group_updated_at DESC, n.body ASC, n.archived ASC, n.pinned DESC, n.updated_at DESC, n.rowid DESC";
+
 export function createSmartViewMethods(ctx: KeeperDBContext): Pick<
   KeeperDB,
   "getUntaggedNotes" | "getLinkedNotes" | "getDuplicateNotes" | "deduplicateNotes" | "getNotesForTag" | "getArchivedNotes"
@@ -55,18 +61,10 @@ export function createSmartViewMethods(ctx: KeeperDBContext): Pick<
 
     getDuplicateNotes(): Promise<NoteWithTags[]> {
       const rows = db.query(
-        `WITH duplicate_bodies AS (
-           SELECT body, MAX(updated_at) AS group_updated_at
-           FROM notes
-           WHERE trashed = 0
-           GROUP BY body
-           HAVING COUNT(*) > 1
-         )
-         SELECT n.*
-         FROM notes n
-         JOIN duplicate_bodies duplicate ON duplicate.body = n.body
+        `SELECT n.* FROM notes n ${duplicateJoin}
          WHERE n.trashed = 0
-         ORDER BY duplicate.group_updated_at DESC, n.body ASC, n.archived ASC, n.pinned DESC, n.updated_at DESC, n.rowid DESC`,
+         ORDER BY ${duplicateOrder}`,
+        [0],
       );
       return Promise.resolve(withTagsBatch(rows.map(rowToNote)));
     },

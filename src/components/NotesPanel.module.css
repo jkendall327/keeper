@@ -1,6 +1,7 @@
 .searchResultCount {
-  margin: 8px 0 0;
-  color: rgba(255, 255, 255, 0.5);
+  margin: 0 0 6px;
+  color: inherit;
+  opacity: 0.75;
   font-size: 0.85rem;
 }
 
@@ -37,14 +38,4 @@
 .emptyStateHint {
   margin: 0;
   font-size: 0.9rem;
-}
-
-@media (prefers-color-scheme: light) {
-  .searchResultCount {
-    color: var(--backdrop);
-  }
-
-  .emptyState {
-    color: rgba(0, 0, 0, 0.3);
-  }
 }

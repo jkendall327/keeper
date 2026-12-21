@@ -18,6 +18,7 @@ import {
   useReminderMutations,
   useReminders,
 } from './hooks/useKeeperQuery.ts';
+import { validateSearch } from './search-filters.ts';
 import { useBulkNoteActions } from './hooks/useBulkNoteActions.ts';
 import { useExtensionBadge } from './hooks/useExtensionBadge.ts';
 import { useSidebarSwipe } from './hooks/useSidebarSwipe.ts';
@@ -69,7 +70,7 @@ function KeeperContent() {
   const { acknowledgeDue } = useReminderMutations();
   const { data: reminderEntries = [] } = useReminders();
   const extensionNoteCreatedCount = useExtensionEvents();
-  const { activeFilter, searchQuery, searchNavigationKey } = useKeeperRouteState();
+  const { activeFilter, searchQuery, filters, searching, searchNavigationKey, isTrashView } = useKeeperRouteState();
   const [showExportModal, setShowExportModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [autoApplyActiveTag] = useAutoApplyActiveTag();
@@ -85,12 +86,11 @@ function KeeperContent() {
   });
 
   const isChatView = activeFilter.type === 'chat';
-  const isTrashView = activeFilter.type === 'trash';
-  const displayedNotes = useDisplayedNotes(activeFilter, searchQuery, reminderEntries);
+  const displayedNotes = useDisplayedNotes(activeFilter, searchQuery, filters, reminderEntries);
   const sight = useContext(SightContext);
   const [sightCollapsed, setSightCollapsed] = useState(false);
-  const inbox = activeFilter.type === 'all' && searchQuery.trim() === '';
-  const preserveOrder = activeFilter.type === 'duplicates' || activeFilter.type === 'reminders';
+  const inbox = activeFilter.type === 'all' && !searching;
+  const preserveOrder = filters.duplicates === true || activeFilter.type === 'reminders';
   const [shuffle, setShuffle] = useState<{
     navigationKey: string | undefined;
     order: ReturnType<typeof shuffleOrder>;
@@ -236,16 +236,6 @@ function App() {
       <RouterProvider router={router} />
     </Suspense>
   );
-}
-
-interface KeeperSearch {
-  q?: string;
-}
-
-function validateSearch(search: Record<string, unknown>): KeeperSearch {
-  return typeof search['q'] === 'string' && search['q'] !== ''
-    ? { q: search['q'] }
-    : {};
 }
 
 const rootRoute = createRootRoute({

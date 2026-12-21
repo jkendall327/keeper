@@ -44,7 +44,7 @@ export function NotesPanel({
 }: NotesPanelProps) {
   const quickAddRef = useRef<HTMLTextAreaElement>(null);
   const noteModalRef = useRef<NoteModalHostHandle>(null);
-  const { activeFilter, navigateToFilter, searchQuery, setSearchQuery } = useKeeperRouteState();
+  const { activeFilter, navigateToFilter, searchQuery, searching, isTrashView } = useKeeperRouteState();
   const { data: allTags } = useTags();
   const { createNote } = useNoteMutations();
 
@@ -65,7 +65,6 @@ export function NotesPanel({
     searchInputRef,
     isNoteModalOpen,
     navigateToFilter,
-    setSearchQuery: (query) => { void setSearchQuery(query); },
     showSettings,
   });
 
@@ -76,7 +75,6 @@ export function NotesPanel({
   const activeTag = activeFilter.type === 'tag' && activeFilter.tagId !== null
     ? allTags.find((tag) => tag.id === activeFilter.tagId)
     : undefined;
-  const isTrashView = activeFilter.type === 'trash';
   const isTodoView = activeFilter.type === 'todos';
   const isRemindersView = activeFilter.type === 'reminders';
   const noteCommands = useNoteCommands({ isTrashView });
@@ -105,7 +103,7 @@ export function NotesPanel({
 
   const topContent = useMemo(() => (
     <>
-      {searchQuery.trim() !== '' && (
+      {searching && (
         <p className={styles.searchResultCount}>
           {displayedNotes.length === 0
             ? 'No results found'
@@ -127,7 +125,7 @@ export function NotesPanel({
         />
       )}
     </>
-  ), [displayedNotes.length, handleCreateNote, isMobile, isRemindersView, isTodoView, quickAddAutofocusEnabled, searchQuery]);
+  ), [displayedNotes.length, handleCreateNote, isMobile, isRemindersView, isTodoView, quickAddAutofocusEnabled, searching]);
 
   return (
     <>
@@ -149,21 +147,21 @@ export function NotesPanel({
         isTrashView={isTrashView}
         topContent={topContent}
       />
-      {displayedNotes.length === 0 && groups.inSight.length === 0 && searchQuery.trim() === '' && activeFilter.type === 'all' && (
+      {displayedNotes.length === 0 && groups.inSight.length === 0 && !searching && activeFilter.type === 'all' && (
         <div className={styles.emptyState} data-testid="notes-empty-state">
           <Icon name="sticky_note_2" size={48} />
           <p className={styles.emptyStateText}>No notes yet</p>
           <p className={styles.emptyStateHint}>Start typing above to capture a note</p>
         </div>
       )}
-      {displayedNotes.length === 0 && searchQuery.trim() === '' && isTodoView && (
+      {displayedNotes.length === 0 && !searching && isTodoView && (
         <div className={styles.emptyState}>
           <Icon name="check_circle" size={48} />
           <p className={styles.emptyStateText}>No open TODOs</p>
           <p className={styles.emptyStateHint}>Add one above or tag a note TODO to see it on new tabs.</p>
         </div>
       )}
-      {displayedNotes.length === 0 && searchQuery.trim() === '' && isRemindersView && (
+      {displayedNotes.length === 0 && !searching && isRemindersView && (
         <div className={styles.emptyState} data-testid="reminders-empty-state">
           <Icon name="notifications_none" size={48} />
           <p className={styles.emptyStateText}>No reminders</p>

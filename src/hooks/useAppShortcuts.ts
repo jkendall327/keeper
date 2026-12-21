@@ -45,8 +45,7 @@ interface UseQuickCaptureShortcutOptions {
   quickAddRef: RefObject<HTMLTextAreaElement | null>;
   searchInputRef: RefObject<HTMLInputElement | null>;
   isNoteModalOpen: () => boolean;
-  navigateToFilter: (filter: FilterType) => void;
-  setSearchQuery: (query: string) => void;
+  navigateToFilter: (filter: FilterType, clearSearch: boolean) => void;
   showSettings: boolean;
 }
 
@@ -56,7 +55,6 @@ export function useQuickCaptureShortcut({
   searchInputRef,
   isNoteModalOpen,
   navigateToFilter,
-  setSearchQuery,
   showSettings,
 }: UseQuickCaptureShortcutOptions) {
   useEffect(() => {
@@ -72,8 +70,7 @@ export function useQuickCaptureShortcut({
       }
 
       e.preventDefault();
-      navigateToFilter({ type: 'all' });
-      setSearchQuery('');
+      navigateToFilter({ type: 'all' }, true);
       clearSelection();
       window.setTimeout(() => {
         quickAddRef.current?.focus();
@@ -89,7 +86,6 @@ export function useQuickCaptureShortcut({
     quickAddRef,
     searchInputRef,
     isNoteModalOpen,
-    setSearchQuery,
     showSettings,
   ]);
 }

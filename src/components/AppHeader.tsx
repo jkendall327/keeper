@@ -1,7 +1,7 @@
 import { useRef, useState, type RefObject } from 'react';
 import { clsx } from 'clsx';
 import { Icon } from './Icon.tsx';
-import { SearchBar } from './SearchBar.tsx';
+import { NoteSearch } from './NoteSearch.tsx';
 import { TagApplier } from './TagApplier.tsx';
 import type { useBulkNoteActions } from '../hooks/useBulkNoteActions.ts';
 import { useKeeperRouteState } from '../hooks/useKeeperRouteState.ts';
@@ -35,9 +35,11 @@ export function AppHeader({
   const [deduplicateStatus, setDeduplicateStatus] = useState('');
   const bulkTagBtnRef = useRef<HTMLButtonElement>(null);
   const { data: allTags } = useTags();
-  const { activeFilter, searchQuery, searchNavigationKey, setSearchQuery } = useKeeperRouteState();
-  const isArchiveView = activeFilter.type === 'archive';
-  const isTrashView = activeFilter.type === 'trash';
+  const { activeFilter, filters, searchQuery, isTrashView } = useKeeperRouteState();
+  const isArchiveView = filters.scope === 'archive';
+  // Deduplication acts on the entire collection. Never offer it on a subset.
+  const canDeduplicate = activeFilter.type === 'duplicates' && searchQuery.trim() === '' &&
+    filters.scope === undefined && filters.links !== true && filters.count === undefined && (filters.tags?.length ?? 0) === 0;
   const {
     bulkAppliedTags,
     bulkIndeterminateTags,
@@ -85,23 +87,17 @@ export function AppHeader({
           <Icon name="menu" size={24} />
         </button>
       )}
-      <div className={styles.search}>
-        <SearchBar
-          ref={searchInputRef}
-          isMobile={isMobile}
-          value={searchQuery}
-          navigationKey={searchNavigationKey}
-          onChange={(query) => {
-            clearSelection();
-            return setSearchQuery(query);
-          }}
-        />
-      </div>
+      <NoteSearch
+        allTags={allTags}
+        clearSelection={clearSelection}
+        isMobile={isMobile}
+        searchInputRef={searchInputRef}
+      />
       <div className={styles.actions}>
         {selectedNoteIds.size > 0 && (
           <span className={styles.bulkCount}>{selectedNoteIds.size} selected</span>
         )}
-        {activeFilter.type === 'duplicates' && (
+        {canDeduplicate && (
           <>
             {deduplicateStatus !== '' && (
               <span className={styles.status} role="status">{deduplicateStatus}</span>

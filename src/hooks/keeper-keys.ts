@@ -1,4 +1,4 @@
-import type { NoteId } from '../db/types.ts';
+import type { NoteId, SearchOptions } from '../db/types.ts';
 
 export const keeperKeys = {
   notes: ['notes'] as const,
@@ -8,6 +8,8 @@ export const keeperKeys = {
   note: (id: NoteId) => ['notes', 'detail', id] as const,
   view: (name: string) => ['notes', 'view', name] as const,
   search: (query: string, trashed = false) => ['notes', 'search', trashed ? 'trash' : 'active', query] as const,
+  // Unlike plain text results, these can gain or lose notes when labels change.
+  filteredSearch: (query: string, options: SearchOptions) => ['notes', 'filtered', query, options] as const,
   tags: ['tags'] as const,
   popularTagSuggestions: (noteId: NoteId, limit: number) => ['tags', 'popularSuggestions', noteId, limit] as const,
   settings: ['settings'] as const,

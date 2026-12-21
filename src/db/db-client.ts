@@ -13,6 +13,7 @@ import type {
   Reminder,
   ReminderSummary,
   ReminderWithNote,
+  SearchOptions,
   SearchResult,
   SightNote,
   TodoPreview,
@@ -35,9 +36,7 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-interface SearchRequestOptions extends RequestOptions {
-  trashed?: boolean;
-}
+type SearchRequestOptions = RequestOptions & SearchOptions;
 
 export interface KeeperClient {
   todos: {
@@ -239,10 +238,17 @@ export function createHttpClient(fetchFn: FetchFn = (...args) => globalThis.fetc
     },
     search: {
       notes: (query, options) => {
-        const trashed = options?.trashed === true ? '&trashed=true' : '';
+        const params = new URLSearchParams();
+        if (options?.trashed === true) params.set('trashed', 'true');
+        if (options?.scope !== undefined) params.set('scope', options.scope);
+        if (options?.duplicates === true) params.set('duplicates', 'true');
+        if (options?.tags !== undefined) params.set('tags', options.tags.join(','));
+        if (options?.match !== undefined) params.set('match', options.match);
+        if (options?.count !== undefined) params.set('count', options.count);
+        if (options?.links === true) params.set('links', 'true');
         return fetchJson<SearchResult[]>(
           fetchFn,
-          `/api/search?q=${encodeURIComponent(query)}${trashed}`,
+          `/api/search?q=${encodeURIComponent(query)}${params.size === 0 ? '' : '&' + params.toString()}`,
           withSignal(options),
         );
       },

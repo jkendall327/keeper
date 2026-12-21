@@ -16,6 +16,23 @@ describe('FTS5 Search', () => {
     });
   });
 
+  it('combines tag, link and text constraints within archive, duplicates and trash', async () => {
+    const body = 'Shared https://example.org';
+    const archived = await api.createNote({ body, initialTagNames: ['work', 'travel'] });
+    const active = await api.createNote({ body, initialTagNames: ['travel'] });
+    const trashed = await api.createNote({ body, initialTagNames: ['work', 'travel'] });
+    await api.createNote({ body: 'Shared https://example.org/different', initialTagNames: ['work'] });
+    await api.toggleArchiveNote(archived.id);
+    await api.trashNote(trashed.id);
+    const tags = archived.tags.map(tag => tag.id);
+    expect(await api.search('', { tags })).toMatchObject([{ id: archived.id }]);
+    expect(await api.search('Shared', { links: true, count: 'multiple', scope: 'archive' }))
+      .toMatchObject([{ id: archived.id }]);
+    expect(await api.search('Shared', { tags, match: 'any', duplicates: true }))
+      .toMatchObject([{ id: active.id }, { id: archived.id }]);
+    expect(await api.search('', { tags, links: true, trashed: true })).toMatchObject([{ id: trashed.id }]);
+  });
+
   it('finds note by title match', async () => {
     await api.createNote({ title: 'Meeting Notes', body: 'Discussion points' });
     await api.createNote({ title: 'Shopping List', body: 'Groceries' });

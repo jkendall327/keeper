@@ -18,6 +18,7 @@ import type {
   NoteWithTags,
   Reminder,
   ReminderWithNote,
+  SearchFilters,
   SetReminderInput,
   UpdateAppSettingsInput,
   UpdateAutoTagRuleInput,
@@ -25,6 +26,7 @@ import type {
 } from '../db/types.ts';
 import type { BackupNotice, SystemStatus } from '../system-status.ts';
 import type { FilterType } from '../components/Sidebar.tsx';
+import { filterLocalNotes, hasFilters } from '../search-filters.ts';
 import { keeperKeys } from './keeper-keys.ts';
 import { canPatchNoteTags, patchCachedNoteTags, type TagChange } from './note-tag-cache.ts';
 
@@ -130,67 +132,39 @@ export function useTags() {
 export function useDisplayedNotes(
   activeFilter: FilterType,
   searchQuery: string,
+  filters: SearchFilters,
   reminderEntries: ReminderWithNote[],
 ) {
   const { client } = useKeeperServices();
   const trimmedSearchQuery = searchQuery.trim();
   // Wait for the initial list before the modal host resolves a /todos#id link.
   const listQuery = useSuspenseQuery(listOptions(client, activeFilter.type === 'todos'));
-  const viewKey = getViewKey(activeFilter, trimmedSearchQuery);
-
+  // Inbox is already loaded. Only ask for a new result set when we need
+  // full-text ranking, other collections or duplicate membership.
+  const local = activeFilter.type === 'todos' || activeFilter.type === 'reminders' ||
+    (filters.scope === 'inbox' && trimmedSearchQuery === '');
+  const filtered = hasFilters(filters);
+  const searching = trimmedSearchQuery !== '' || filtered;
   const viewQuery = useQuery({
-    queryKey: viewKey ?? ['notes', 'idle'],
-    queryFn: ({ signal }) => {
-      if (trimmedSearchQuery !== '') {
-        return client.search.notes(trimmedSearchQuery, {
-          signal,
-          trashed: activeFilter.type === 'trash',
-        });
-      }
-
-      switch (activeFilter.type) {
-        case 'untagged':
-          return client.views.untagged({ signal });
-        case 'archive':
-          return client.views.archived({ signal });
-        case 'trash':
-          return client.views.trashed({ signal });
-        case 'links':
-          return client.views.linked({ signal });
-        case 'duplicates':
-          return client.views.duplicates({ signal });
-        case 'tag':
-          if (activeFilter.tagId === null) return Promise.resolve(EMPTY_NOTES);
-          return client.views.tag(activeFilter.tagId, { signal });
-        case 'all':
-        case 'chat':
-        case 'todos':
-        case 'reminders':
-          return Promise.resolve(EMPTY_NOTES);
-      }
-    },
-    enabled: viewKey !== null,
+    queryKey: local ? keeperKeys.view('duplicates')
+      : filtered ? keeperKeys.filteredSearch(trimmedSearchQuery, filters)
+      : keeperKeys.search(trimmedSearchQuery),
+    queryFn: ({ signal }) => local
+      ? client.views.duplicates({ signal })
+      : client.search.notes(trimmedSearchQuery, { ...filters, signal }),
+    enabled: local ? filters.duplicates === true : searching && activeFilter.type !== 'chat',
     structuralSharing: shareNotesById,
   });
 
-  if (activeFilter.type === 'todos') {
-    const search = trimmedSearchQuery.toLocaleLowerCase();
-    const todos = listQuery.data;
-    return search === '' ? todos : todos.filter(note =>
-      `${note.title}\n${note.body}`.toLocaleLowerCase().includes(search));
+  if (local) {
+    const notes = activeFilter.type === 'reminders' ? reminderEntries.map(entry => entry.note) : listQuery.data;
+    const matches = filterLocalNotes(notes, trimmedSearchQuery, filters);
+    if (filters.duplicates !== true) return matches;
+    const duplicateIds = new Set(viewQuery.data?.map(note => note.id));
+    return matches.filter(note => duplicateIds.has(note.id));
   }
-  if (trimmedSearchQuery === '') {
-    if (activeFilter.type === 'all') return listQuery.data;
-    if (activeFilter.type === 'chat') return EMPTY_NOTES;
-    if (activeFilter.type === 'reminders') return reminderEntries.map((entry) => entry.note);
-  }
-  if (activeFilter.type === 'reminders') {
-    const normalizedSearch = trimmedSearchQuery.toLocaleLowerCase();
-    return reminderEntries
-      .map((entry) => entry.note)
-      .filter((note) => `${note.title}\n${note.body}`.toLocaleLowerCase().includes(normalizedSearch));
-  }
-  return viewQuery.data ?? EMPTY_NOTES;
+  if (activeFilter.type === 'chat') return EMPTY_NOTES;
+  return searching ? viewQuery.data ?? EMPTY_NOTES : listQuery.data;
 }
 
 export function useReminders() {
@@ -583,24 +557,4 @@ export function useRefreshKeeperData() {
       queryClient.invalidateQueries({ queryKey: keeperKeys.reminders }),
     ]);
   };
-}
-
-function getViewKey(activeFilter: FilterType, searchQuery: string) {
-  if (activeFilter.type === 'tag' && activeFilter.tagId === null) return null;
-  if (activeFilter.type === 'reminders' || activeFilter.type === 'todos') return null;
-  if (searchQuery !== '') return keeperKeys.search(searchQuery, activeFilter.type === 'trash');
-
-  switch (activeFilter.type) {
-    case 'all':
-    case 'chat':
-      return null;
-    case 'tag':
-      return keeperKeys.view(`tag:${String(activeFilter.tagId)}`);
-    case 'untagged':
-    case 'archive':
-    case 'trash':
-    case 'links':
-    case 'duplicates':
-      return keeperKeys.view(activeFilter.type);
-  }
 }

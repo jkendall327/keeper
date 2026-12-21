@@ -14,6 +14,7 @@ import { createEventBroadcaster } from "./events.ts";
 import { createLinkMetadataQueue } from "./link-preview-queue.ts";
 import type { BackupService } from "./backup-service.ts";
 import type { SystemStatusService } from "./system-status.ts";
+import { validateSearch } from "../src/search-filters.ts";
 import { registerMobileRoutes } from "./mobile.ts";
 import { createReminderScheduler } from "./reminder-scheduler.ts";
 
@@ -455,8 +456,15 @@ export function registerRoutes(
 
   // ── Search & Views ─────────────────────────
 
-  app.get<{ Querystring: { q?: string; trashed?: string } }>("/api/search", async (req) => {
-    return db.search(req.query.q ?? "", { trashed: req.query.trashed === "true" });
+  app.get<{ Querystring: Record<string, unknown> }>("/api/search", async (req) => {
+    const { tags, links, trashed, duplicates } = req.query;
+    const { q, ...filters } = validateSearch({
+      ...req.query,
+      tags: typeof tags === "string" ? tags.split(",").map(Number) : [],
+      links: links === "true",
+      duplicates: duplicates === "true",
+    });
+    return db.search(q ?? "", { ...filters, trashed: trashed === "true" });
   });
 
   app.get("/api/views/untagged", async () => {

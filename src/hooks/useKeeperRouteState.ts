@@ -1,6 +1,7 @@
-import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { TODO_TAG } from '../db/types.ts';
+import { useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
+import { TODO_TAG, type SearchFilters } from '../db/types.ts';
 import type { FilterType } from '../components/Sidebar.tsx';
+import { hasFilters, validateSearch } from '../search-filters.ts';
 import { useTags } from './useKeeperQuery.ts';
 
 export function useKeeperRouteState() {
@@ -10,41 +11,86 @@ export function useKeeperRouteState() {
     select: (state) => state.matches[state.matches.length - 1],
   });
   const activeFilter = filterFromRouteMatch(routeMatch, allTags);
-  const searchQuery = useRouterState({
-    select: (state) => typeof state.location.search.q === 'string' ? state.location.search.q : '',
-  });
+  const params = useSearch({ strict: false });
+  const { q: searchQuery = '', ...filters } = validateSearch({ ...params });
 
+  // Sidebar views supply the first condition. Keep that condition in the path
+  // until its chip is removed, so tag-view capture and bookmarks still work.
+  if (filters.tags !== undefined) {
+    const known = new Set(allTags.map(tag => tag.id));
+    filters.tags = filters.tags.filter(id => known.has(id));
+  }
+  if (activeFilter.type === 'tag' && activeFilter.tagId !== null) {
+    filters.tags = [...new Set([activeFilter.tagId, ...(filters.tags ?? [])])];
+    if (filters.count === 'none') delete filters.count;
+  }
+  if (activeFilter.type === 'links') filters.links = true;
+  if (activeFilter.type === 'archive' || activeFilter.type === 'trash') filters.scope = activeFilter.type;
+  if (activeFilter.type === 'duplicates') filters.duplicates = true;
+  if (activeFilter.type === 'untagged') {
+    filters.count = 'none';
+    delete filters.tags;
+    delete filters.match;
+  }
+  const searching = searchQuery.trim() !== '' || hasFilters(filters);
   const searchNavigationKey = useRouterState({
     select: (state) => state.location.state.__TSR_key,
   });
 
   const navigateToFilter = (filter: FilterType, clearSearch = false) => {
+    const search = clearSearch || searchQuery === '' ? {} : { q: searchQuery };
     if (filter.type === 'tag' && filter.tagName.toUpperCase() === TODO_TAG) filter = { type: 'todos' };
     if (filter.type === 'tag') {
       void navigate({
         to: '/tag/$tagName',
         params: { tagName: filter.tagName },
-        search: (previousSearch) => clearSearch ? {} : previousSearch,
+        search,
       });
       return;
     }
 
     void navigate({
       to: filterToPath(filter),
-      search: (previousSearch) => clearSearch ? {} : previousSearch,
+      search,
     });
   };
 
   const setSearchQuery = (query: string) => {
     return navigate({
       to: '.',
-      search: (previousSearch) => query === '' ? {} : { ...previousSearch, q: query },
+      search: (previousSearch) => validateSearch({ ...previousSearch, q: query }),
       replace: true,
     });
   };
 
+  const setFilters = (next: SearchFilters) => {
+    const params = { ...next, q: searchQuery };
+    let leaveView = false;
+    if (activeFilter.type === 'tag' && activeFilter.tagId !== null) {
+      leaveView = next.tags?.includes(activeFilter.tagId) !== true;
+      params.tags = next.tags?.filter(id => id !== activeFilter.tagId) ?? [];
+    } else if (activeFilter.type === 'links') {
+      leaveView = next.links !== true;
+      delete params.links;
+    } else if (activeFilter.type === 'untagged') {
+      leaveView = next.count !== 'none';
+      if (!leaveView) delete params.count;
+    } else if (activeFilter.type === 'archive' || activeFilter.type === 'trash') {
+      leaveView = next.scope !== activeFilter.type;
+      if (!leaveView) delete params.scope;
+    } else if (activeFilter.type === 'duplicates') {
+      leaveView = next.duplicates !== true;
+      delete params.duplicates;
+    }
+    return navigate({ to: leaveView ? '/inbox' : '.', search: validateSearch(params), replace: true });
+  };
+
   return {
     activeFilter,
+    isTrashView: filters.scope === 'trash',
+    filters,
+    searching,
+    setFilters,
     searchQuery,
     searchNavigationKey,
     navigateToFilter,

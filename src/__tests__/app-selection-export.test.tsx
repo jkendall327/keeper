@@ -1,9 +1,91 @@
 import { describe, it, expect, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { getNoteCardByText, getTestDB, renderApp, TestEventSource } from './app-test-utils';
 
 describe('App selection, export, and toolbar actions', () => {
+it('selects the whole result set outside editors and leaves text fields and dialogs alone', async () => {
+  const user = userEvent.setup();
+  const db = getTestDB();
+  await db.createNote({ body: 'Other' });
+  for (let i = 0; i < 40; i++) await db.createNote({ body: `Match ${String(i)}` });
+  await renderApp('/inbox?q=Match');
+  await screen.findByText('40 results');
+  expect(document.querySelectorAll('[data-note-id]').length).toBeLessThan(40);
+  expect(screen.queryByRole('button', { name: 'Select All' })).toBeNull();
+
+  const search = screen.getByRole('textbox', { name: 'Search notes' });
+  const quickAdd = screen.getByPlaceholderText('Take a note...');
+  for (const field of [quickAdd, search]) {
+    field.focus();
+    await user.keyboard('{Control>}a{/Control}');
+    expect(screen.queryByText('40 selected')).toBeNull();
+  }
+  search.blur();
+  await user.keyboard('{Control>}a{/Control}');
+  await user.keyboard('{Control>}a{/Control}');
+  expect(screen.getByText('40 selected')).toBeVisible();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByText('40 selected')).toBeNull();
+  await user.keyboard('{Meta>}a{/Meta}');
+  expect(screen.getByText('40 selected')).toBeVisible();
+  await user.keyboard('{Escape}');
+
+  const [match] = screen.getAllByText('Match', { selector: 'mark' });
+  if (match === undefined) throw new Error('Expected a matching note');
+  await user.click(match);
+  const dialog = await screen.findByRole('dialog', { name: 'Edit note' });
+  expect(fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Close note' }), { key: 'a', ctrlKey: true })).toBe(true);
+  expect(screen.queryByText('40 selected')).toBeNull();
+});
+
+it('shuffles within sections, keeps navigation in sync and resets on a search change', async () => {
+  const user = userEvent.setup();
+  const db = getTestDB();
+  await db.createNote({ body: 'Older' });
+  await db.createNote({ body: 'Newer' });
+  await db.createNote({ body: 'Pinned', pinned: true });
+  await renderApp();
+  const cards = () => Array.from(document.querySelectorAll('[data-note-id] p'), p => p.textContent);
+  const shuffle = screen.getByRole('button', { name: 'Shuffle notes' });
+  expect(cards()).toEqual(['Pinned', 'Newer', 'Older']);
+  await user.click(shuffle);
+  expect(cards()).toEqual(['Pinned', 'Older', 'Newer']);
+  await user.click(screen.getByText('Pinned'));
+  await user.click(await screen.findByRole('button', { name: 'Next note' }));
+  await waitFor(() => expect(screen.getByPlaceholderText('Note')).toHaveValue('Older'));
+  await user.keyboard('{Escape}');
+  await user.type(screen.getByPlaceholderText('Take a note...'), 'Added{Enter}');
+  await screen.findByText('Added');
+  expect(cards()).toEqual(['Pinned', 'Added', 'Older', 'Newer']);
+  await user.type(screen.getByRole('textbox', { name: 'Search notes' }), 'Older');
+  await screen.findByText('1 result');
+  expect(shuffle).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+  await waitFor(() => { expect(cards()).toEqual(['Pinned', 'Added', 'Newer', 'Older']); });
+});
+
+it('reshuffles search results and restores the default order on leaving a view', async () => {
+  const user = userEvent.setup();
+  const db = getTestDB();
+  await db.createNote({ body: 'Book A' });
+  await db.createNote({ body: 'Book B' });
+  await db.createNote({ body: 'Other' });
+  await renderApp('/inbox?q=Book');
+  await screen.findByText('2 results');
+  const cards = () => Array.from(document.querySelectorAll('[data-note-id] p'), p => p.textContent);
+  const original = cards();
+  const shuffle = screen.getByRole('button', { name: 'Shuffle notes' });
+  await user.click(shuffle);
+  expect(cards()).toEqual([...original].reverse());
+  await user.click(shuffle);
+  expect(cards()).toEqual(original);
+  await user.click(shuffle);
+  await user.click(screen.getByText('Untagged'));
+  await waitFor(() => { expect(window.location.pathname).toBe('/untagged'); });
+  expect(cards()).toEqual(original);
+});
+
 it('clears bulk selection when the search query changes', async () => {
   const user = userEvent.setup();
   const db = getTestDB();
@@ -335,7 +417,8 @@ it('drops background-archived notes from selection and only burns the exported n
   const hidden = await db.createNote({ body: 'Archived elsewhere' });
   const visible = await db.createNote({ body: 'Still in the inbox' });
   await renderApp();
-  await user.click(screen.getByRole('button', { name: 'Select All' }));
+  screen.getByPlaceholderText('Take a note...').blur();
+  await user.keyboard('{Control>}a{/Control}');
   expect(screen.getByText('2 selected')).toBeInTheDocument();
 
   await db.archiveNotes([hidden.id]);
@@ -357,7 +440,8 @@ it('requires exporting again when a selected note changes after export', async (
   const db = getTestDB();
   const note = await db.createNote({ body: 'Exported content' });
   await renderApp();
-  await user.click(screen.getByRole('button', { name: 'Select All' }));
+  screen.getByPlaceholderText('Take a note...').blur();
+  await user.keyboard('{Control>}a{/Control}');
   await user.click(screen.getByRole('button', { name: 'Export' }));
   await user.click(screen.getByRole('button', { name: 'Download .txt' }));
   expect(screen.getByRole('button', { name: 'Move this note to trash' })).toBeInTheDocument();

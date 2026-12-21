@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import type { NoteId, NoteWithTags, Tag } from '../db/types.ts';
 
 interface UseBulkNoteActionsOptions {
@@ -45,7 +45,6 @@ export function useBulkNoteActions({
   const [selection, setSelectedNoteIds] = useState<Set<NoteId>>(new Set());
   const [cleanupStatus, setCleanupStatus] = useState('');
 
-  const displayedNoteIds = displayedNotes.map((note) => note.id);
   const selectedNotes = displayedNotes.filter((note) => selection.has(note.id));
   const selectedNoteIds = selectedNotes.length === selection.size
     ? selection
@@ -59,11 +58,7 @@ export function useBulkNoteActions({
   };
 
   const handleSelectAll = () => {
-    if (selectedNoteIds.size === displayedNoteIds.length && displayedNoteIds.length > 0) {
-      clearSelection();
-    } else {
-      setSelectedNoteIds(new Set(displayedNoteIds));
-    }
+    setSelectedNoteIds(new Set(displayedNotes.map(note => note.id)));
   };
 
   const handleBulkDelete = async () => {
@@ -73,22 +68,28 @@ export function useBulkNoteActions({
     }
   };
 
+  const handleSelectionKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || displayedNotes.length === 0) return;
+    const selectAll = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a';
+    if (!selectAll && (selectedNoteIds.size === 0 || (event.key !== 'Delete' && event.key !== 'Escape'))) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable)) return;
+    if (document.querySelector('[role="dialog"], dialog[open]') !== null) return;
+
+    event.preventDefault();
+    if (selectAll) {
+      if (selectedNoteIds.size !== displayedNotes.length) handleSelectAll();
+    } else if (event.key === 'Escape') {
+      clearSelection();
+    } else {
+      void handleBulkDelete();
+    }
+  });
+
   useEffect(() => {
-    const handleDeleteKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete') return;
-      const target = e.target;
-      if (!(target instanceof HTMLElement)) return;
-      const tag = target.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable) return;
-      if (selection.size === 0) return;
-      e.preventDefault();
-      void deleteOrTrashSelectedNotes(Array.from(selection), isTrashView, deleteNotes, trashNotes).then((deleted) => {
-        if (deleted) setSelectedNoteIds(new Set());
-      });
-    };
-    document.addEventListener('keydown', handleDeleteKey);
-    return () => { document.removeEventListener('keydown', handleDeleteKey); };
-  }, [deleteNotes, isTrashView, selection, setSelectedNoteIds, trashNotes]);
+    document.addEventListener('keydown', handleSelectionKey);
+    return () => { document.removeEventListener('keydown', handleSelectionKey); };
+  }, []);
 
   const handleBulkRestore = async () => {
     const ids = Array.from(selectedNoteIds);
@@ -157,7 +158,6 @@ export function useBulkNoteActions({
     clearSelection,
     cleanupEnabled: !cleaningUp && (cleanupAutoTagRulesEnabled || cleanupArchiveTaggedEnabled),
     cleanupStatus,
-    displayedNoteIds,
     handleBulkArchive,
     handleBulkDelete,
     handleBulkRestore,

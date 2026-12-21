@@ -15,6 +15,7 @@ interface AppHeaderProps {
   onAddTagToNotes: (noteIds: NoteId[], tagName: string) => Promise<void>;
   onOpenExport: () => void;
   onRemoveTagFromNotes: (noteIds: NoteId[], tagName: string) => Promise<void>;
+  onShuffle: (() => void) | undefined;
   onToggleSidebar: () => void;
   searchInputRef: RefObject<HTMLInputElement | null>;
 }
@@ -25,6 +26,7 @@ export function AppHeader({
   onAddTagToNotes,
   onOpenExport,
   onRemoveTagFromNotes,
+  onShuffle,
   onToggleSidebar,
   searchInputRef,
 }: AppHeaderProps) {
@@ -42,16 +44,12 @@ export function AppHeader({
     clearSelection,
     cleanupEnabled,
     cleanupStatus,
-    displayedNoteIds,
     handleBulkArchive,
     handleBulkDelete,
     handleBulkRestore,
     handleRunCleanupActions,
-    handleSelectAll,
     selectedNoteIds,
   } = bulkActions;
-  const displayedNoteCount = displayedNoteIds.length;
-  const allDisplayedSelected = selectedNoteIds.size === displayedNoteCount && displayedNoteCount > 0;
   const handleAddTagToSelectedNotes = async (noteIds: NoteId[], tagName: string) => {
     await onAddTagToNotes(noteIds, tagName);
     setShowBulkTagApplier(false);
@@ -131,19 +129,15 @@ export function AppHeader({
         >
           <Icon name="auto_mode" size={20} />
         </button>
-        {displayedNoteCount > 0 && (
-          <button
-            className={styles.actionButton}
-            onClick={handleSelectAll}
-            title={allDisplayedSelected ? 'Deselect All' : 'Select All'}
-          >
-            {isMobile
-              ? <Icon name={allDisplayedSelected ? 'deselect' : 'select_all'} size={20} />
-              : allDisplayedSelected
-                ? 'Deselect All'
-                : 'Select All'}
-          </button>
-        )}
+        <button
+          className={styles.actionButton}
+          onClick={onShuffle}
+          title="Shuffle notes"
+          aria-label="Shuffle notes"
+          disabled={onShuffle === undefined}
+        >
+          <Icon name="shuffle" size={20} />
+        </button>
         {selectedNoteIds.size > 0 && (
           <div className={styles.bulkActions}>
             {isTrashView && (

@@ -33,7 +33,8 @@ it('undoes a mixed bulk archive in one request and leaves earlier archives alone
   const archive = vi.spyOn(db, 'archiveNotes');
   await renderApp('/tag/work');
   await screen.findByText('Old');
-  await user.click(screen.getByTitle('Select All'));
+  screen.getByPlaceholderText('Take a note...').blur();
+  await user.keyboard('{Control>}a{/Control}');
   await user.click(screen.getByTitle('Archive'));
   await screen.findByText('2 notes archived');
   await user.click(screen.getByRole('button', { name: 'Undo' }));
@@ -49,7 +50,9 @@ it('supports keyboard bulk trash, restore and permanent deletion without a stale
   const one = await db.createNote({ body: 'First' });
   await db.createNote({ body: 'Second' });
   await renderApp();
-  await user.click(await screen.findByTitle('Select All'));
+  await screen.findByText('First');
+  screen.getByPlaceholderText('Take a note...').blur();
+  await user.keyboard('{Control>}a{/Control}');
   await user.keyboard('{Delete}');
   await screen.findByText('2 notes moved to Trash');
   await user.click(screen.getByRole('button', { name: 'Undo' }));

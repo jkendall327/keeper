@@ -6,8 +6,7 @@
   align-items: center;
   gap: 12px;
   box-sizing: border-box;
-  min-height: var(--app-header-sticky-height);
-  padding: 0px 24px 8px;
+  padding: 8px 24px;
   background: var(--surface-app);
 }
 

@@ -27,7 +27,7 @@ import { useWebShareTarget } from './hooks/useWebShareTarget.ts';
 import { TodoProvider } from './components/Todos.tsx';
 import { NewTab, SightProvider } from './components/InSight.tsx';
 import { SightContext } from './hooks/useSight.ts';
-import { groupNotes } from './components/note-groups.ts';
+import { groupNotes, shuffleOrder } from './components/note-groups.ts';
 import { AppHeader } from './components/AppHeader.tsx';
 import { LoadingIndicator } from './components/LoadingIndicator.tsx';
 import { AppLayout } from './components/app/AppLayout.tsx';
@@ -69,7 +69,7 @@ function KeeperContent() {
   const { acknowledgeDue } = useReminderMutations();
   const { data: reminderEntries = [] } = useReminders();
   const extensionNoteCreatedCount = useExtensionEvents();
-  const { activeFilter, searchQuery } = useKeeperRouteState();
+  const { activeFilter, searchQuery, searchNavigationKey } = useKeeperRouteState();
   const [showExportModal, setShowExportModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [autoApplyActiveTag] = useAutoApplyActiveTag();
@@ -91,7 +91,15 @@ function KeeperContent() {
   const [sightCollapsed, setSightCollapsed] = useState(false);
   const inbox = activeFilter.type === 'all' && searchQuery.trim() === '';
   const preserveOrder = activeFilter.type === 'duplicates' || activeFilter.type === 'reminders';
-  const groups = groupNotes(displayedNotes, preserveOrder, inbox ? sight?.notes : undefined, sightCollapsed);
+  const [shuffle, setShuffle] = useState<{
+    navigationKey: string | undefined;
+    order: ReturnType<typeof shuffleOrder>;
+  } | null>(null);
+  if (shuffle !== null && shuffle.navigationKey !== searchNavigationKey) setShuffle(null);
+  const groups = groupNotes(displayedNotes, preserveOrder, inbox ? sight?.notes : undefined, sightCollapsed, shuffle?.order);
+  const canShuffle = groups.regular.length > 1 || groups.pinned.length > 1 || groups.archived.length > 1 ||
+    (!groups.sightCollapsed && groups.inSight.length > 1);
+  const handleShuffle = () => { setShuffle({ navigationKey: searchNavigationKey, order: shuffleOrder(groups) }); };
   const remindersByNoteId = useMemo(
     () => reminderEntries.length === 0
       ? EMPTY_REMINDER_MAP
@@ -162,6 +170,7 @@ function KeeperContent() {
           onOpenExport={() => { setShowExportModal(true); }}
           onRemoveTagFromNotes={noteMutations.removeTagFromNotes}
           searchInputRef={searchInputRef}
+          onShuffle={canShuffle ? handleShuffle : undefined}
           onToggleSidebar={() => { setSidebarOpen((v) => !v); }}
         />
       )}

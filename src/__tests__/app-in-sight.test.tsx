@@ -118,12 +118,13 @@ it('collapses the inbox row without selecting, browsing or dismissing hidden not
   await renderApp();
   const row = await screen.findByRole('region', { name: 'In sight' });
   const toggle = within(row).getByRole('button', { name: 'In sight', expanded: true });
-  await user.click(screen.getByRole('button', { name: 'Select All' }));
+  screen.getByPlaceholderText('Take a note...').blur();
+  await user.keyboard('{Control>}a{/Control}');
   await user.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
   expect(screen.queryByText('Hidden image')).toBeNull();
   expect(screen.getByText('2 selected')).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Deselect All' }));
+  await user.keyboard('{Escape}');
   await user.click(screen.getByText('Pinned'));
   await user.click(await screen.findByRole('button', { name: 'Next note' }));
   await waitFor(() => { expect(screen.getByPlaceholderText('Note')).toHaveValue('Ordinary'); });

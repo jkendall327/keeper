@@ -52,7 +52,7 @@ class NoteImagesTest {
         assertEquals(listOf("Inbox", "TODO", "Archive", "In sight", "Trash", "All"),
             Filter.views.map { it.title })
         val pinned = note.copy(pinned = true)
-        assertTrue(pinned.matches(Filter.Pins, "", emptyList()))
-        assertFalse(pinned.copy(trashed = true).matches(Filter.Pins, "", emptyList()))
+        assertTrue(Filters.from(Filter.Pins).includes(pinned, false))
+        assertFalse(Filters.from(Filter.Pins).includes(pinned.copy(trashed = true), false))
     }
 }

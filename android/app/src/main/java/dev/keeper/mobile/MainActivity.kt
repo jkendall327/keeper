@@ -141,7 +141,7 @@ fun Reader(app: KeeperApp, note: Note, options: List<String>, showTag: (String) 
             } catch (_: Exception) { error = true } finally { busy = false }
         }
     }
-    if (editingTags) TagPicker(options + "TODO", note.tags, true, { editingTags = false }) {
+    if (editingTags) TagPicker(options + "TODO", note.tags, { editingTags = false }) {
         editingTags = false
         save(note.copy(tags = it))
     }

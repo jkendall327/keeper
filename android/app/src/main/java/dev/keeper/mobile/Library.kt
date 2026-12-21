@@ -7,7 +7,8 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -32,7 +33,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private data class LibraryData(val notes: List<Note>, val catalog: Map<String, String>)
+private data class LibraryData(val notes: List<Note>, val catalog: Map<String, String>) {
+    val search = LibrarySearch(notes)
+}
+
+private data class Results(val filters: Filters, val query: String,
+                           val groups: Map<Section, List<Note>>)
 
 // Keep the visible order stable through local edits and acknowledgements. New
 // arrivals still go to the front and pins stay above unpinned notes.
@@ -79,10 +85,9 @@ fun Library(app: KeeperApp) {
     var showUpdates by rememberSaveable { mutableStateOf(false) }
     var pairing by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(Filter.Inbox) }
+    var filters by rememberSaveable { mutableStateOf(Filters()) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var chosen by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var tagDialog by rememberSaveable { mutableStateOf(false) }
+    var filterDialog by rememberSaveable { mutableStateOf(false) }
     var draftDialog by rememberSaveable { mutableStateOf(false) }
     var marked by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val all = data?.notes.orEmpty()
@@ -94,40 +99,60 @@ fun Library(app: KeeperApp) {
     // Read the results as state inside the animated list, so it never holds
     // a previous snapshot while the search field is being updated.
     var tagging by remember { mutableStateOf<List<Note>?>(null) }
-    val inView by remember { derivedStateOf { data?.notes.orEmpty().libraryView(filter) } }
-    val visible by remember {
-        derivedStateOf {
-            val search = query.trim()
-            val tags = chosen
-            if (search.isEmpty() && tags.isEmpty()) inView else inView.filter { it.matchesSearch(search, tags) }
+    val result by produceState<Results?>(null, data, filters, query) {
+        val source = data ?: return@produceState
+        val conditions = filters
+        val text = query
+        value = withContext(Dispatchers.Default) {
+            Results(conditions, text, source.search.results(conditions, text))
         }
     }
+    val ready by remember { derivedStateOf {
+        result?.takeIf { it.filters == filters && it.query == query }
+    } }
+    var shuffle by remember { mutableStateOf<Shuffle>(emptyMap()) }
+    var collapsed by rememberSaveable { mutableStateOf(false) }
+    val groups by remember { derivedStateOf {
+        ready?.groups.orEmpty().mapValues { (section, notes) ->
+            if (section == Section.Sight && collapsed) emptyList() else notes.orderedBy(shuffle[section])
+        }
+    } }
+    val visible by remember { derivedStateOf { groups.values.flatten() } }
+    val markedIds by remember { derivedStateOf { marked.toHashSet() } }
     val selection by remember {
         derivedStateOf {
-            val ids = marked.toHashSet()
+            val ids = markedIds
             if (ids.isEmpty()) emptyList() else visible.filter { it.id in ids && it.issue == null }
         }
     }
-    val scroll = key(filter, query, chosen) { rememberLazyListState() }
-    var hideSearch by rememberSaveable(filter, query, chosen) { mutableStateOf(false) }
-    fun navigate(to: Filter, tags: List<String> = emptyList()) {
+    val scroll = key(filters, query) { rememberLazyListState() }
+    var hideSearch by rememberSaveable(filters, query) { mutableStateOf(false) }
+    fun search(next: Filters, text: String = query) {
+        marked = arrayListOf()
+        shuffle = emptyMap()
+        filters = next
+        query = text
+        hideSearch = false
+    }
+    fun navigate(next: Filters, text: String = query) {
         focus.clearFocus()
         selected = null
-        marked = arrayListOf()
-        filter = to
-        chosen = ArrayList(tags)
-        query = ""
-        hideSearch = false
+        search(next, text)
+    }
+    fun openFilters() {
+        focus.clearFocus()
+        filterDialog = true
     }
     fun afterDrawer(action: () -> Unit) {
         scope.launch { drawer.close() }
         action()
     }
-    fun showTag(tag: String) = navigate(Filter.All, listOf(tag))
+    fun showTag(tag: String) = navigate(Filters(tags = setOf(tag)))
     fun select(note: Note) {
         if (note.issue != null) return
         if (selection.any { it.trashed != note.trashed }) return
-        marked = ArrayList(if (note.id in marked) marked - note.id else marked + note.id)
+        hideSearch = false
+        marked = ArrayList(if (note.id in markedIds) marked - note.id else marked + note.id)
         focus.clearFocus()
     }
     fun message(text: String) {
@@ -178,11 +203,8 @@ fun Library(app: KeeperApp) {
             } catch (_: Exception) { message("Couldn’t update task") }
         }
     }
-    if (tagDialog) TagPicker(options, chosen, false, { tagDialog = false }) {
-        if (it.isNotEmpty() && chosen.isEmpty() && filter == Filter.Inbox) filter = Filter.All
-        chosen = ArrayList(it)
-        tagDialog = false
-    }
+    if (filterDialog) SearchFilters(options, filters, ready?.let { visible.size },
+        { search(it) }, { filterDialog = false })
     if (draftDialog) AlertDialog(onDismissRequest = { draftDialog = false }, title = { Text("Drafts") }, text = {
         LazyColumn {
             items(app.drafts.all.entries.toList()) { (id, value) ->
@@ -205,9 +227,9 @@ fun Library(app: KeeperApp) {
         if (data != null && current == null) selected = null
     }
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen, drawerContent = {
-        LibraryDrawer(app, filter, chosen, catalog, draftCount, pending, status,
-            select = { afterDrawer { navigate(it) } }, tag = { afterDrawer { showTag(it) } },
-            tags = { afterDrawer { tagDialog = true } }, drafts = { afterDrawer { draftDialog = true } },
+        LibraryDrawer(app, filters.drawerView, filters.tags, catalog, draftCount, pending, status,
+            select = { afterDrawer { navigate(Filters.from(it)) } }, tag = { afterDrawer { showTag(it) } },
+            tags = { afterDrawer(::openFilters) }, drafts = { afterDrawer { draftDialog = true } },
             readyVersion = update.release?.version?.takeIf { update.phase == UpdatePhase.Ready },
             updates = { afterDrawer { showUpdates = true } },
             settings = { afterDrawer { pairing = true } })
@@ -229,17 +251,20 @@ fun Library(app: KeeperApp) {
                     }
                 }, floatingActionButton = {
                     if (selection.isEmpty()) ExtendedFloatingActionButton(
-                        text = { Text(if (filter == Filter.Tasks) "New TODO" else "New note") },
+                        text = { Text(if (filters.view == Filter.Tasks) "New TODO" else "New note") },
                         icon = { Icon(Icons.Default.Add, if (hideSearch) "New note" else null) }, expanded = !hideSearch,
                         containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
                         onClick = {
-                            val tags = if (filter == Filter.Tasks && chosen.none { it.equals("TODO", true) }) chosen + "TODO" else chosen
+                            val chosen = filters.tags
+                            val tags = if (filters.view == Filter.Tasks && chosen.none { it.equals("TODO", true) }) chosen + "TODO" else chosen
                             context.startActivity(Intent(context, EditActivity::class.java)
                                 .putStringArrayListExtra("tags", ArrayList(tags)))
                         })
                 }) { padding ->
                     var focused by remember { mutableStateOf(false) }
-                    val connection = remember(filter, query, chosen) {
+                    val density = LocalDensity.current
+                    var barHeight by remember { mutableStateOf(72.dp) }
+                    val connection = remember(filters, query) {
                         object : NestedScrollConnection {
                             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                                 if (source == NestedScrollSource.UserInput && consumed.y != 0f) {
@@ -254,38 +279,53 @@ fun Library(app: KeeperApp) {
                         scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0
                     } }
                     Box(Modifier.padding(padding).fillMaxSize()) {
-                        if (data == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 76.dp))
-                        else if (visible.isEmpty()) {
-                            Column(Modifier.fillMaxWidth().padding(top = 136.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(if (query.isNotBlank() || chosen.isNotEmpty()) "No matching notes" else "No notes here yet",
+                        if (ready == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = barHeight))
+                        else if (visible.isEmpty() && Section.Sight !in groups) {
+                            Column(Modifier.fillMaxWidth().padding(top = barHeight + 60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(if (query.isNotBlank() || filters.active) "No matching notes" else "No notes here yet",
                                     style = MaterialTheme.typography.titleMedium)
                                 if (!app.connection().valid) TextButton(onClick = { pairing = true }) { Text("Connect to Keeper") }
                             }
                         } else LazyColumn(Modifier.fillMaxSize().nestedScroll(connection), state = scroll,
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 76.dp, bottom = 96.dp),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = barHeight + 4.dp, bottom = 96.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val results = visible
-                            itemsIndexed(results, key = { _, note -> note.id }) { index, note ->
-                                val previous = results.getOrNull(index - 1)
-                                if (previous != null && (if (filter == Filter.Duplicates) previous.body != note.body
-                                    else !note.pinned && previous.pinned)) {
-                                    HorizontalDivider(Modifier.padding(start = 8.dp, end = 8.dp, top = 3.dp, bottom = 11.dp))
+                            groups.entries.forEachIndexed { groupIndex, (section, results) ->
+                                if (section == Section.Sight) item(key = "sight-header") {
+                                    TextButton(onClick = { collapsed = !collapsed; marked = arrayListOf() }) {
+                                        Icon(if (collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp, null)
+                                        Text("In sight")
+                                    }
                                 }
-                                NoteCard(app, note, bounds(note.id), note.id in marked, selection.isNotEmpty(),
-                                    select = { select(note) }, toggle = { toggle(note, it) },
-                                    complete = { change(listOf(note), if (note.archived) NoteAction.Unarchive else NoteAction.Archive) }) {
-                                    focus.clearFocus()
-                                    selected = note.id
+                                itemsIndexed(results, key = { _, note -> note.id }) { index, note ->
+                                    if ((index == 0 && groupIndex > 0 && section != Section.Sight) ||
+                                        (index > 0 && filters.duplicates && shuffle.isEmpty() && results[index - 1].body != note.body)) {
+                                        HorizontalDivider(Modifier.padding(start = 8.dp, end = 8.dp, top = 3.dp, bottom = 11.dp))
+                                    }
+                                    NoteCard(app, note, bounds(note.id), note.id in markedIds, selection.isNotEmpty(),
+                                        select = { select(note) }, toggle = { toggle(note, it) },
+                                        complete = { change(listOf(note), if (note.archived) NoteAction.Unarchive else NoteAction.Archive) }) {
+                                        focus.clearFocus()
+                                        selected = note.id
+                                    }
                                 }
                             }
                         }
                         androidx.compose.animation.AnimatedVisibility(!hideSearch || nearTop || visible.isEmpty(),
                             enter = slideInVertically { -it }, exit = slideOutVertically { -it }) {
-                            Box(Modifier.onFocusChanged { focused = it.hasFocus }) {
-                                LibraryBar(query, { query = it }, filter, chosen, attention, open = {
+                            Box(Modifier.onFocusChanged { focused = it.hasFocus }.onSizeChanged {
+                                barHeight = with(density) { it.height.toDp() }
+                            }) {
+                                LibraryBar(query, { search(filters, it) }, filters, { search(it) }, attention, open = {
                                     focus.clearFocus()
                                     scope.launch { drawer.open() }
-                                }, clear = { navigate(Filter.Inbox) })
+                                }, clear = { navigate(Filters(), "") }, edit = ::openFilters,
+                                    count = ready?.let { visible.size }, canShuffle = groups.values.any { it.size > 1 }, shuffle = {
+                                        focus.clearFocus()
+                                        shuffle = shuffledOrder(groups)
+                                        scope.launch { scroll.scrollToItem(0) }
+                                    }, selectAll = if (selection.isEmpty()) null else ({
+                                        selection.firstOrNull()?.let { marked = visible.selectableIds(it.trashed) }
+                                    }))
                             }
                         }
                     }

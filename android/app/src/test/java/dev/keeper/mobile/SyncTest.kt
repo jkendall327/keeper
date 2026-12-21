@@ -94,12 +94,14 @@ class SyncTest {
     }
     @Test fun filtersAreExactAndIncludeArchivedNotesWhenRequested() {
         val recipe = capture("cats in the kitchen").copy(tags = listOf("food", "travel"), archived = true)
-        assertTrue(recipe.matches(Filter.All, "Kitchen", listOf("food", "travel")))
-        assertFalse(recipe.matches(Filter.All, "", listOf("cats")))
-        assertFalse(recipe.matches(Filter.All, "", listOf("food", "trav")))
-        assertFalse(recipe.matches(Filter.Inbox, "", listOf("food")))
-        assertTrue(recipe.matches(Filter.Archive, "", listOf("food")))
-        assertFalse(recipe.copy(trashed = true).matches(Filter.All, "", listOf("food")))
+        val search = LibrarySearch(listOf(recipe))
+        val filters = Filters(tags = setOf("food", "travel"))
+        assertEquals(listOf(recipe), search.results(filters, "Kitchen").values.flatten())
+        assertTrue(search.results(Filters().toggle("cats"), "").isEmpty())
+        assertTrue(search.results(Filters(tags = setOf("food", "trav")), "").isEmpty())
+        assertTrue(search.results(filters.toggle(Property.Inbox), "").isEmpty())
+        assertFalse(search.results(filters.toggle(Property.Archived), "").isEmpty())
+        assertFalse(filters.includes(recipe.copy(trashed = true), false))
     }
 
     @Test fun smartViewsIncludeArchivedButNeverTrashAndGroupExactBodies() {
@@ -108,11 +110,14 @@ class SyncTest {
         val c = a.copy(id = "c", pinned = true, body = "See https://a.example")
         val list = listOf(b, c, a, c.copy(id = "trash", trashed = true),
             a.copy(id = "d", body = "plain text", tags = listOf("TODO")))
-        assertEquals(listOf(c, a), list.libraryView(Filter.Untagged))
-        assertEquals(listOf(c, a, b), list.libraryView(Filter.Links))
-        assertEquals(listOf(a, b), list.libraryView(Filter.Duplicates))
-        assertEquals(listOf(b), list.libraryView(Filter.Duplicates).filter { it.matchesSearch("", listOf("food")) })
-        assertTrue(list.map { it.copy(files = listOf(it.id)) }.libraryView(Filter.Duplicates).isEmpty())
+        val search = LibrarySearch(list)
+        val duplicates = Filters.from(Filter.Duplicates)
+        assertEquals(listOf(c, a), search.results(Filters.from(Filter.Untagged), "").values.flatten())
+        assertEquals(listOf(c, a, b), search.results(Filters.from(Filter.Links), "").values.flatten())
+        assertEquals(listOf(a, b), search.results(duplicates, "").values.flatten())
+        assertEquals(listOf(b), search.results(duplicates.toggle("food"), "").values.flatten())
+        val pending = LibrarySearch(list.map { it.copy(files = listOf(it.id)) })
+        assertTrue(pending.results(duplicates, "").values.flatten().isEmpty())
     }
 
     @Test fun bulkTagsPreserveMixedTagsAndUndoOnlyOurChanges() {

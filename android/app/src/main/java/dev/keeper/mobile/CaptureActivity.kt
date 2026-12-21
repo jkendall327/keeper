@@ -226,7 +226,7 @@ open class CaptureActivity : ComponentActivity() {
                 }
             }
         }
-        if (tagDialog) TagPicker(options, tags, true, { tagDialog = false }) {
+        if (tagDialog) TagPicker(options, tags, { tagDialog = false }) {
             tags = it
             tagDialog = false
         }

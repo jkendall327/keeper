@@ -6,7 +6,7 @@ A native Android 8+ companion for one Keeper server. Capture, read, edit and org
 
 1. Connect the phone to Tailscale. In Firefox, open `https://<keeper-host>.<tailnet>.ts.net/keeper.apk`. Install the signed package. If you temporarily allowed Firefox to install unknown apps, turn that permission back off.
 2. Run `android/pair` from the project root in a private terminal on the server computer. In Keeper, tap **Connect to Keeper**. Check the HTTPS host and type the key. Spaces are optional. This is a reusable credential. Keep it private.
-3. Wait for the first sync before relying on the offline copy. Open a note to read it. Search applies to the selected list, including Archive when selected.
+3. Wait for the first sync before relying on the offline copy. Open a note to read it. Searching from Inbox includes archived notes. Choose **Inbox** in the filter sheet to exclude them.
 4. Long-press the Keeper launcher icon for **New note**. From Firefox or Photos, use **Share → Keeper**, review the draft and tap **Save**. Up to 12 images can be attached per note, with a combined limit of 50 MiB. Supported formats are JPEG, PNG, GIF, WebP, BMP and AVIF. Display support depends on the Android version.
 
 Saved notes marked **On phone only** survive a restart. Don't uninstall or clear app data with pending notes. The app requests sync after saving, when opened, on manual refresh and roughly hourly as Android permits. The host must be awake, both user services running and the phone connected to the tailnet for sync. Background work can be delayed. After reconnecting, use **Menu → Sync now** for an immediate attempt.
@@ -21,12 +21,18 @@ Tap **Install update**. The first time, allow installs from Keeper in Android se
 
 ## Find and manage notes
 
-**Untagged**, **Links** and **Duplicates** include archived notes and exclude trash. Duplicates group identical bodies, even if the titles differ. Search and tag filters narrow these groups.
+Search titles and bodies offline. Words can appear in any order and the last word can be a prefix. The TODO list matches parts of words. Tap **Filters** beside the search field to combine text, tags and note properties. The result count updates as you choose.
+
+- **Match all** requires every selected tag. **Match any** requires at least one. Try **2+ tags** or combine **Untagged** with **Has links** to find links to organize.
+- Choose **Inbox**, **Archived** or **Trash** to narrow the location. **Duplicates** groups identical bodies across Inbox and Archive before applying other filters. In Trash it compares only trashed notes.
+- Tap a filter chip to remove it. **Clear filters** keeps your text. Clearing the text keeps your filters. Drawer shortcuts such as **Links** replace filters and keep the text.
+- **Shuffle notes** mixes the current results within each section. Changing the search, filters or view resets the order. Tap **In sight** in Inbox to collapse or expand those notes.
+- Long-press a note, then tap **Select all** in the search bar to select visible results. Notes awaiting conflict review and collapsed notes are skipped. In **Unsynced**, trash and other notes are selected separately.
 
 Long-press a note and select others, then tap the tag icon. A dash means only some notes have that tag. Leave it untouched to preserve those differences, tap once to add it to all or twice to remove it from all. **Done** saves locally and offers **Undo**.
 
 - Open the menu in the search bar for **Inbox**, **TODO**, **Archive**, **In sight**, **Trash**, **All**, pinned notes and tags. Scroll up to bring search back. The × clears search, then returns to Inbox.
-- Tap a tag for all matching notes, including archived ones. Use the icon next to **Tags** in the drawer to search or combine tags within a view. Every selected tag must match. New notes inherit the tags you are browsing.
+- Tap a tag for all matching notes, including archived ones. The icon next to **Tags** in the drawer also opens the filter sheet. New notes inherit the tags you are browsing.
 - Tap a checkbox in the list to check a Markdown task. The separate checkbox for a TODO completes and archives the entire note. Open it in Archive to reopen it. Long-press a card to select multiple notes for pinning, archiving, trashing or restoring. Tap **Undo** to reverse a batch.
 - Open a note and use the bottom toolbar to edit, change tags, pin, archive or trash. Long-press an icon for its label. Back saves valid edits and new notes on the phone. Use × to discard or keep a draft, then reopen it from **Menu → Drafts**. For unedited shares, tap **Save**. A shared image may require reselection if its source permission expires before saving.
 - Image-only notes show complete images in the list. Tap a note, then an image, to zoom. Keeper stores image proportions for future views. The first display can resize as the file arrives. Managing existing attachments, changing In sight slots, reminders, global tag administration and permanent deletion still use desktop Keeper.

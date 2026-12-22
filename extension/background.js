@@ -35,67 +35,54 @@ function normalizeKeeperServerUrl(value) {
   return url.toString().replace(/\/$/, "");
 }
 
-async function saveNote({ title, body, pinned, inSight }, tagMenuId) {
-  const serverUrl = await getServerUrl();
+const extensionHeaders = { "Content-Type": "application/json", "X-Keeper-Source": "extension" };
+
+async function saveNote(serverUrl, { title, body, pinned, inSight, todo, tagIds = [] }) {
   const payload = { body: body.trimEnd() };
-  if (tagMenuId !== undefined) {
-    // Resolve by ID at capture time, so a stale menu cannot recreate a deleted tag.
+  // Resolve all choices in one request. IDs are scoped to the configured server.
+  if (tagIds.length) {
     const tags = await fetchTags(serverUrl);
-    const tag = tags.find(item => tagId(serverUrl, item.id) === tagMenuId);
-    if (!tag) throw new Error("This tag is no longer available. Choose another tag.");
-    payload.initialTagNames = [tag.name];
+    const names = new Map(tags.map(tag => [tagId(serverUrl, tag.id), tag.name]));
+    payload.initialTagNames = tagIds.map(id => {
+      if (!names.has(id)) throw new Error("A tag is no longer available. Remove it and try again.");
+      return names.get(id);
+    });
   }
+  if (todo) (payload.initialTagNames ??= []).push("TODO");
   if (title) payload.title = title;
-  if (pinned === true) payload.pinned = true;
-  if (inSight === true) payload.inSight = true;
-  const response = await fetch(`${serverUrl}/api/notes`, {
+  if (pinned) payload.pinned = true;
+  if (inSight) payload.inSight = true;
+  const response = await fetch(serverUrl + "/api/notes", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Keeper-Source": "extension",
-    },
+    headers: extensionHeaders,
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15000),
   });
   if (response.status === 409 && inSight) {
-    throw new Error("In sight is full. Remove a note on the new tab page and try again.");
+    throw new Error("In sight is full. Turn it off or free a slot on the new tab page.");
   }
-  if (!response.ok) {
-    throw new Error(`Server responded ${response.status}`);
-  }
+  if (!response.ok) throw new Error("Server responded " + response.status);
   return response.json();
 }
 
-async function saveRightwardTabs({ includeCurrent }) {
-  const tabs = await chrome.tabs.query({ currentWindow: true });
-  const activeTab = tabs.find((tab) => tab.active);
-  if (!activeTab) {
-    throw new Error("No active tab found");
-  }
-
-  const startIndex = activeTab.index + (includeCurrent ? 0 : 1);
-  const tabsToSave = tabs
-    .filter((tab) => tab.index >= startIndex)
-    .sort((a, b) => a.index - b.index)
-    .filter((tab) => typeof tab.url === "string" && tab.url.length > 0);
-
-  let saved = 0;
-  let failed = 0;
-
-  for (const tab of tabsToSave) {
+async function saveTabs(serverUrl, tabs) {
+  const ids = [];
+  const failed = [];
+  for (const [index, tab] of tabs.entries()) {
     try {
-      await saveNote({ title: tab.title || undefined, body: tab.url });
-      saved += 1;
-    } catch (err) {
-      failed += 1;
-      console.error("Keeper: failed to save tab", tab.url, err);
+      const note = await saveNote(serverUrl, { title: tab.title, body: tab.url });
+      ids.push(note.id);
+    } catch (error) {
+      if (error.name === "TypeError" || error.name === "TimeoutError") {
+        // Don't keep trying every remaining tab if the server is unreachable.
+        failed.push(...tabs.slice(index));
+        break;
+      }
+      failed.push(tab);
     }
   }
-
-  if (failed > 0) {
-    throw new Error(`Saved ${saved} tab${saved === 1 ? "" : "s"}, failed ${failed}`);
-  }
-
-  return { saved, failed };
+  if (failed.length) await storeError(`Saved ${ids.length} tabs, failed ${failed.length}`);
+  return { ids, failed };
 }
 
 function getSelectionScriptTarget(info, tab) {
@@ -243,6 +230,7 @@ function refreshMenus(reset = false) {
     if (tagMenu?.serverUrl !== serverUrl || changed) {
       await chrome.storage.local.set({ tagMenu: { serverUrl, tags } });
     }
+    return { serverUrl, tags };
   }).catch(error => console.debug("Keeper: tag refresh unavailable", error));
   return menuWork;
 }
@@ -261,61 +249,87 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "sync" && changes.serverUrl) return refreshMenus(true);
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg.type === "refresh-tags") {
-    refreshMenus().then(() => sendResponse({ ok: true }));
-    return true;
-  }
+async function readApi(serverUrl, path) {
+  const response = await fetch(serverUrl + path, { signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error("Server responded " + response.status);
+  return response.json();
+}
 
+async function handlePopup(msg) {
   if (msg.type === "test-connection") {
     const url = normalizeKeeperServerUrl(msg.url);
-    if (url === null) {
-      sendResponse({ ok: false, error: INVALID_SERVER_URL_ERROR });
-      return false;
+    if (!url) throw new Error(INVALID_SERVER_URL_ERROR);
+    await fetchTags(url);
+    await chrome.storage.sync.set({ serverUrl: url });
+    return { serverUrl: url };
+  }
+  const serverUrl = await getServerUrl();
+  if (msg.serverUrl && msg.serverUrl !== serverUrl) {
+    throw new Error("Keeper server changed. Reopen the popup.");
+  }
+  switch (msg.type) {
+    case "refresh-tags": {
+      const menu = await refreshMenus() ?? (await chrome.storage.local.get("tagMenu")).tagMenu;
+      if (menu?.serverUrl !== serverUrl) throw new Error("Tags unavailable");
+      const { tags } = menu;
+      return { tags: tags.map(tag => ({ id: tagId(serverUrl, tag.id), name: tag.name })) };
     }
-    fetch(`${url}/api/notes`, { method: "GET" })
-      .then((res) => sendResponse({ ok: res.ok }))
-      .catch(() => {
-        storeError(`Could not reach ${url}`);
-        sendResponse({ ok: false, error: "unreachable" });
-      });
-    return true; // keep channel open for async sendResponse
-  }
-
-  if (msg.type === "save-rightward-tabs") {
-    saveRightwardTabs({ includeCurrent: msg.includeCurrent === true })
-      .then((result) => sendResponse({ ok: true, ...result }))
-      .catch(async (err) => {
-        const message = err.message || String(err);
-        await storeError(message);
-        sendResponse({ ok: false, error: message });
-      });
-    return true;
-  }
-
-  if (msg.type === "save-quick-note") {
-    const body = typeof msg.body === "string" ? msg.body.trim() : "";
-    if (!body) {
-      sendResponse({ ok: false, error: "Note is empty" });
-      return false;
+    case "sight-info": {
+      const [notes, settings] = await Promise.all([
+        readApi(serverUrl, "/api/in-sight"), readApi(serverUrl, "/api/settings"),
+      ]);
+      return { count: notes.length, autoExpire: settings.sightAutoExpire };
     }
-
-    saveNote({ body, pinned: msg.pinned, inSight: msg.inSight })
-      .then(() => sendResponse({ ok: true }))
-      .catch(async (err) => {
-        const message = err.message || String(err);
-        await storeError(message);
-        sendResponse({ ok: false, error: message });
+    case "save-quick-note": {
+      if (!msg.body.trim()) throw new Error("Note is empty");
+      const note = await saveNote(serverUrl, msg);
+      // The popup may already have closed or been reopened with a newer draft.
+      const key = msg.draftKey;
+      try {
+        if (key && (await chrome.storage.session.get(key))[key]?.version === msg.version) {
+          await chrome.storage.session.remove(key);
+        }
+      } catch (error) {
+        // The note has already been committed. Don't prompt a duplicate retry.
+        console.warn("Keeper: could not clear the saved draft", error);
+      }
+      return { ids: [note.id] };
+    }
+    case "save-tabs":
+      return saveTabs(serverUrl, msg.tabs);
+    case "undo-capture": {
+      const response = await fetch(serverUrl + "/api/notes/trash", {
+        method: "POST",
+        headers: extensionHeaders,
+        body: JSON.stringify({ ids: msg.ids }),
+        signal: AbortSignal.timeout(15000),
       });
-    return true;
+      if (!response.ok) throw new Error("Server responded " + response.status);
+      return {};
+    }
+    default:
+      throw new Error("Unknown popup action");
   }
+}
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  handlePopup(msg)
+    .then(result => sendResponse({ ok: true, ...result }))
+    .catch(async error => {
+      const message = error.name === "TypeError" || error.name === "TimeoutError"
+        ? "Could not reach Keeper." : error.message;
+      if (msg.type !== "sight-info" && msg.type !== "refresh-tags") await storeError(message);
+      sendResponse({ ok: false, error: message });
+    });
+  return true;
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   try {
     const note = await buildNote(info, tab);
     const tagged = String(info.menuItemId).startsWith("tag:");
-    await saveNote(note, tagged ? info.menuItemId : undefined);
+    if (tagged) note.tagIds = [info.menuItemId];
+    await saveNote(await getServerUrl(), note);
     chrome.action.setBadgeText({ text: "✓", tabId: tab.id });
     chrome.action.setBadgeBackgroundColor({ color: "#16a34a", tabId: tab.id });
     setTimeout(() => chrome.action.setBadgeText({ text: "", tabId: tab.id }), 2000);

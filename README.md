@@ -49,7 +49,7 @@ Add notes quickly, sort and archive them automatically, export them to more dura
 - You can bulk-export arbitrary notes in a few seconds and delete them afterwards. Very little fuss.
 - There is also an AI chatbot page. You can ask it to search your notes and manage them to a basic level. It asks permission before issuing deletes.
 
-There is also a browser extension in this repo for sending content to the app; it works without issue.
+Load the `extension/` folder as an unpacked browser extension to capture notes, links and tabs without leaving the current page.
 
 ![](img/extension.png)
 
@@ -73,7 +73,11 @@ When a copied image includes a still frame and a recognizable GIF link, Keeper u
 
 Reload the unpacked Keeper extension after updating. Right-click a page, link, selection or image and choose **Keeper → Save with tag** followed by an existing tag. This saves a normal inbox note with the tag already applied. On a linked image it saves the image URL. The submenu refreshes every five minutes and whenever you open the extension popup.
 
-The quick note popup can pin a note, keep it in sight, or do both. The image context menu can keep an image in sight by linking to its source. Drop the picture file into Keeper if you want a local copy. When all five places are taken, dismiss a note on the new tab page before retrying an extension capture.
+Open the popup and start typing. Press **Ctrl+Enter** (⌘+Enter on Mac) to save. Enter alone adds a line. **Attach** includes the current web page's title and URL, with or without a note. Closing the popup keeps the draft and its original attachment for this browser session.
+
+Choose existing tags, use **TODO** or type `todo:`, and optionally pin the note or keep it in sight. The eye shows how many of the five slots are in use. **Save tabs** saves each selected tab as a separate note and leaves the draft alone. **Undo** moves the new notes to Trash. The gear opens connection settings and recent errors.
+
+The image context menu can keep an image in sight by linking to its source. Drop the picture file into Keeper if you want a local copy. When all five places are taken, dismiss a note on the new tab page before retrying an extension capture.
 
 For address bar capture, add search engines in Settings → Search. Leave their suggestion URLs blank. Pick unused nicknames and try a harmless example first to confirm Vivaldi selects Keeper.
 

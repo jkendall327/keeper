@@ -283,6 +283,7 @@ export function registerRoutes(
     async (req) => {
       await db.trashNotes(toNoteIds(req.body.ids));
       reminderScheduler.scheduleChanged();
+      if (req.headers["x-keeper-source"] === "extension") broadcast("refresh");
       return {};
     },
   );

@@ -1,227 +1,374 @@
-const DEFAULT_SERVER_URL = "http://localhost:3001";
-const INVALID_SERVER_URL_ERROR = "Use http://localhost:<port>, for example http://localhost:3001.";
+const $ = id => document.getElementById(id);
+const editor = $("quickNote");
+const save = $("sendQuickNote");
+const main = document.querySelector("main");
+const TODO_PREFIX = /^\s*todo:\s*/i;
+const SIGHT_LIMIT = 5;
+const draftKey = chrome.extension.inIncognitoContext ? "privateDraft" : "quickDraft";
+const emptyDraft = () => ({ text: "", pinned: false, inSight: false, todo: false, tags: [], page: null });
+let draft = emptyDraft();
+let serverUrl;
+let currentPage;
+let tags;
+let sight;
+let busy = false;
 
-const quickNoteInput = document.getElementById("quickNote");
-const pinNote = document.getElementById("pinNote");
-const keepInSight = document.getElementById("keepInSight");
-const sendQuickNoteBtn = document.getElementById("sendQuickNote");
-const serverUrlInput = document.getElementById("serverUrl");
-const saveBtn = document.getElementById("save");
-const saveRightInclusiveBtn = document.getElementById("saveRightInclusive");
-const saveRightExclusiveBtn = document.getElementById("saveRightExclusive");
-const statusEl = document.getElementById("status");
-const errorsEl = document.getElementById("errors");
-
-function showStatus(text, ok) {
-  statusEl.textContent = text;
-  statusEl.className = ok ? "ok" : "err";
-}
-
-function normalizeKeeperServerUrl(value) {
-  let url;
+async function request(type, data = {}) {
   try {
-    url = new URL(value.trim());
-  } catch {
-    return null;
+    return await chrome.runtime.sendMessage({ type, serverUrl, ...data });
+  } catch (error) {
+    return { ok: false, error: error.message };
   }
+}
 
-  if (url.protocol !== "http:" || url.hostname !== "localhost" || url.port === "") {
-    return null;
+function feedback(text, label, action, error = false) {
+  $("feedback").hidden = !text;
+  $("status").textContent = text;
+  $("status").classList.toggle("error", error);
+  $("action").hidden = !action;
+  $("action").textContent = label ?? "";
+  $("action").onclick = action ?? null;
+}
+
+function showPanel(id) {
+  for (const trigger of ["tags", "settings", "tabs"]) {
+    const panel = $($(trigger).getAttribute("aria-controls"));
+    panel.hidden = id !== trigger;
+    $(trigger).setAttribute("aria-expanded", String(!panel.hidden));
   }
-
-  url.pathname = "";
-  url.search = "";
-  url.hash = "";
-  return url.toString().replace(/\/$/, "");
-}
-
-function testConnection(url) {
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ type: "test-connection", url }, (response) => {
-      resolve(response ?? { ok: false, error: chrome.runtime.lastError?.message || "No response" });
-    });
-  });
-}
-
-function saveRightwardTabs(includeCurrent) {
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ type: "save-rightward-tabs", includeCurrent }, (response) => {
-      resolve(response ?? { ok: false, error: chrome.runtime.lastError?.message || "No response" });
-    });
-  });
-}
-
-function saveQuickNote(body) {
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ type: "save-quick-note", body, pinned: pinNote.checked, inSight: keepInSight.checked }, (response) => {
-      resolve(response ?? { ok: false, error: chrome.runtime.lastError?.message || "No response" });
-    });
-  });
-}
-
-function setTabActionBusy(busy) {
-  saveRightInclusiveBtn.disabled = busy;
-  saveRightExclusiveBtn.disabled = busy;
-}
-
-function setQuickNoteBusy(busy) {
-  pinNote.disabled = busy;
-  keepInSight.disabled = busy;
-  quickNoteInput.disabled = busy;
-  sendQuickNoteBtn.disabled = busy;
-}
-
-function formatTime(ts) {
-  const d = new Date(ts);
-  if (isNaN(d.getTime())) return "unknown";
-  const now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return sameDay ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}`;
-}
-
-function renderErrors(errors) {
-  errorsEl.replaceChildren();
-  if (!errors || errors.length === 0) return;
-
-  const heading = document.createElement("h3");
-  heading.textContent = "Recent errors";
-  errorsEl.appendChild(heading);
-
-  for (const e of errors) {
-    const item = document.createElement("div");
-    item.className = "error-item";
-    const msg = document.createElement("span");
-    msg.className = "msg";
-    msg.textContent = e.message;
-    const time = document.createElement("span");
-    time.className = "time";
-    time.textContent = " " + formatTime(e.time);
-    item.append(msg, time);
-    errorsEl.appendChild(item);
+  main.hidden = id === "settings";
+  if (id === "tags") {
+    $("filter").value = "";
+    renderChoices();
+    $("filter").focus();
   }
-
-  const clearBtn = document.createElement("button");
-  clearBtn.id = "clear-errors";
-  clearBtn.textContent = "Clear";
-  clearBtn.addEventListener("click", () => {
-    chrome.storage.local.remove("recentErrors", () => renderErrors([]));
-  });
-  errorsEl.appendChild(clearBtn);
+  if (id === "settings") {
+    $("result").textContent = "";
+    loadErrors();
+  }
 }
 
-// Opening the popup also picks up tag edits without waiting for the next alarm.
-chrome.runtime.sendMessage({ type: "refresh-tags" }, () => { void chrome.runtime.lastError; });
-
-// Load saved URL and recent errors
-chrome.storage.sync.get({ serverUrl: DEFAULT_SERVER_URL }, (result) => {
-  serverUrlInput.value = result.serverUrl;
-});
-chrome.storage.local.get("recentErrors", (result) => {
-  renderErrors(result.recentErrors);
-});
-
-function focusQuickNote() {
-  if (!quickNoteInput.disabled) quickNoteInput.focus();
+for (const id of ["settings", "tags", "tabs"]) {
+  $(id).onclick = () => {
+    const open = $(id).getAttribute("aria-expanded") === "true";
+    showPanel(open ? null : id);
+    if (open) editor.focus();
+  };
 }
 
-// Browser action popups can gain window focus after their scripts run. Cover both
-// that lifecycle and browsers where the popup is already focused by the first frame.
-window.addEventListener("focus", focusQuickNote, { once: true });
-requestAnimationFrame(focusQuickNote);
-
-saveBtn.addEventListener("click", async () => {
-  const inputUrl = serverUrlInput.value.trim();
-  if (!inputUrl) {
-    showStatus("URL is required", false);
-    return;
-  }
-
-  const url = normalizeKeeperServerUrl(inputUrl);
-  if (url === null) {
-    showStatus(INVALID_SERVER_URL_ERROR, false);
-    return;
-  }
-
-  showStatus("Testing connection...", true);
-
-  const result = await testConnection(url);
-  if (result.ok) {
-    chrome.storage.sync.set({ serverUrl: url });
-    serverUrlInput.value = url;
-    showStatus("Connected and saved", true);
-  } else {
-    showStatus(result.error || "Could not reach server", false);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && document.querySelector('[aria-expanded="true"]')) {
+    event.preventDefault();
+    showPanel(null);
+    editor.focus();
   }
 });
 
-async function handleSaveRightwardTabs(includeCurrent) {
-  setTabActionBusy(true);
-  showStatus("Sending tabs to Keeper...", true);
-
-  try {
-    const result = await saveRightwardTabs(includeCurrent);
-    if (result.ok) {
-      const count = result.saved ?? 0;
-      showStatus(`Sent ${count} tab${count === 1 ? "" : "s"} to Keeper`, true);
-    } else {
-      showStatus(result.error || "Could not send tabs", false);
-      chrome.storage.local.get("recentErrors", (stored) => {
-        renderErrors(stored.recentErrors);
-      });
-    }
-  } finally {
-    setTabActionBusy(false);
+function renderChoices() {
+  const query = $("filter").value.trim().toLowerCase();
+  const list = $("choices");
+  const scrollTop = list.scrollTop;
+  list.replaceChildren();
+  const selected = new Set(draft.tags.map(tag => tag.id));
+  for (const tag of tags ?? []) {
+    if (!tag.name.toLowerCase().includes(query)) continue;
+    const button = document.createElement("button");
+    button.textContent = tag.name;
+    button.setAttribute("aria-pressed", String(selected.has(tag.id)));
+    button.onclick = () => {
+      if (selected.has(tag.id)) removeTag(tag.id);
+      else {
+        draft.tags.push(tag);
+        changed();
+      }
+      $("filter").focus();
+    };
+    list.append(button);
   }
+  if (!list.childElementCount) list.textContent = tags === undefined ? "Loading tags…" :
+    tags === null ? "Tags unavailable" : query ? "No matching tags" : "No tags yet";
+  list.scrollTop = scrollTop;
 }
 
-async function handleSaveQuickNote() {
-  const body = quickNoteInput.value.trim();
-  if (!body) {
-    showStatus("Note is empty", false);
-    quickNoteInput.focus();
-    return;
-  }
-
-  setQuickNoteBusy(true);
-  showStatus("Sending note to Keeper...", true);
-
-  let shouldRefocus = false;
-  try {
-    const result = await saveQuickNote(body);
-    if (result.ok) {
-      quickNoteInput.value = "";
-      pinNote.checked = false;
-      keepInSight.checked = false;
-      showStatus("Sent note to Keeper", true);
-      shouldRefocus = true;
-    } else {
-      showStatus(result.error || "Could not send note", false);
-      chrome.storage.local.get("recentErrors", (stored) => {
-        renderErrors(stored.recentErrors);
-      });
-      shouldRefocus = true;
-    }
-  } finally {
-    setQuickNoteBusy(false);
-    if (shouldRefocus) quickNoteInput.focus();
-  }
+function removeTag(id) {
+  draft.tags = draft.tags.filter(tag => tag.id !== id);
+  changed();
 }
 
-sendQuickNoteBtn.addEventListener("click", () => {
-  handleSaveQuickNote();
-});
+function renderTags() {
+  $("chosen").replaceChildren();
+  for (const tag of draft.tags) {
+    const chip = document.createElement("button");
+    chip.textContent = tag.name + " ×";
+    chip.setAttribute("aria-label", "Remove " + tag.name);
+    chip.onclick = () => removeTag(tag.id);
+    $("chosen").append(chip);
+  }
+  if (!$("picker").hidden) renderChoices();
+}
 
-quickNoteInput.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return;
+function renderPage() {
+  const page = draft.page ?? currentPage;
+  $("page").hidden = !page;
+  if (!page) return;
+  $("page").setAttribute("aria-pressed", String(!!draft.page));
+  $("page").title = page.url;
+  $("title").textContent = page.title || page.url;
+  $("host").textContent = new URL(page.url).host;
+}
+
+function isTodo() {
+  return draft.todo || TODO_PREFIX.test(draft.text);
+}
+
+function bodyText() {
+  return draft.text.replace(TODO_PREFIX, "").trim();
+}
+
+function updateSave() {
+  $("todo").setAttribute("aria-pressed", String(isTodo()));
+  editor.placeholder = isTodo() ? "Add a TODO…" : "Take a note…";
+  save.disabled = busy || (!draft.page && !bodyText());
+  save.firstElementChild.textContent = isTodo() ? "Save TODO" : draft.page && !bodyText() ? "Save page" : "Save note";
+}
+
+function renderDraft() {
+  if (editor.value !== draft.text) editor.value = draft.text;
+  $("pinNote").setAttribute("aria-pressed", String(draft.pinned));
+  $("keepInSight").setAttribute("aria-pressed", String(draft.inSight));
+  renderTags();
+  renderPage();
+  updateSave();
+}
+
+function changed(typing = false) {
+  feedback("");
+  draft.version = crypto.randomUUID();
+  if (typing) updateSave();
+  else renderDraft();
+  chrome.storage.session.set({ [draftKey]: draft }).catch(() => {
+    feedback("Draft could not be kept after closing.", null, null, true);
+  });
+}
+
+editor.oninput = () => {
+  draft.text = editor.value;
+  changed(true);
+};
+editor.onfocus = () => showPanel(null);
+$("filter").oninput = () => {
+  $("choices").scrollTop = 0;
+  renderChoices();
+};
+$("filter").onkeydown = event => {
+  if (event.key !== "Enter" || event.isComposing || event.ctrlKey || event.metaKey) return;
   event.preventDefault();
-  handleSaveQuickNote();
-});
+  $("choices").querySelector("button")?.click();
+};
+$("page").onclick = () => {
+  draft.page = draft.page ? null : currentPage;
+  changed();
+  editor.focus();
+};
+$("pinNote").onclick = () => {
+  draft.pinned = !draft.pinned;
+  changed();
+  editor.focus();
+};
+$("todo").onclick = () => {
+  draft.todo = !isTodo();
+  draft.text = draft.text.replace(TODO_PREFIX, "");
+  changed();
+  editor.focus();
+};
 
-saveRightInclusiveBtn.addEventListener("click", () => {
-  handleSaveRightwardTabs(true);
-});
+async function refreshSight() {
+  const url = serverUrl;
+  const result = await request("sight-info");
+  if (serverUrl !== url) return;
+  sight = result.ok ? result : null;
+  $("count").textContent = sight ? sight.count + "/" + SIGHT_LIMIT : "";
+}
 
-saveRightExclusiveBtn.addEventListener("click", () => {
-  handleSaveRightwardTabs(false);
-});
+$("keepInSight").onclick = () => {
+  editor.focus();
+  if (!draft.inSight && sight?.count >= SIGHT_LIMIT) {
+    feedback("In sight is full. Free a slot on the new tab page.", "Refresh", async () => {
+      await refreshSight();
+      if (sight?.count < SIGHT_LIMIT) feedback("");
+    });
+    return;
+  }
+  draft.inSight = !draft.inSight;
+  changed();
+  if (draft.inSight && sight) feedback(sight.autoExpire ? "In sight for 7 days" : "In sight until removed");
+};
+
+async function refreshTags() {
+  const url = serverUrl;
+  const result = await request("refresh-tags");
+  if (serverUrl !== url) return;
+  tags = result.ok ? result.tags.filter(tag => tag.name.toUpperCase() !== "TODO") : null;
+  const names = new Map((tags ?? []).map(tag => [tag.id, tag.name]));
+  for (const tag of draft.tags) tag.name = names.get(tag.id) ?? tag.name;
+  renderTags();
+}
+
+async function loadTabs() {
+  const tabs = await chrome.tabs.query({ currentWindow: true });
+  const active = tabs.find(tab => tab.active);
+  const page = tab => ({ title: tab.title, url: tab.url });
+  // Keep the existing batch behavior for local files and browser tabs. Snapshot
+  // the URLs now so a retry still corresponds to the counts the user saw.
+  const current = active?.url ? [page(active)] : [];
+  currentPage = /^https?:\/\//i.test(active?.url) ? current[0] : null;
+  const right = active ? tabs.filter(tab => tab.url && tab.index > active.index)
+    .sort((a, b) => a.index - b.index).map(page) : [];
+  for (const [id, pages] of Object.entries({ current, right, inclusive: [...current, ...right] })) {
+    $(id).querySelector("b").textContent = pages.length;
+    $(id).disabled = !pages.length || (id === "inclusive" && (!right.length || !current.length));
+    $(id).onclick = () => saveTabs(pages);
+  }
+  $("tabs").disabled = !current.length && !right.length;
+  renderPage();
+}
+
+function setBusy(value) {
+  busy = value;
+  main.inert = value;
+  $("settings").disabled = value;
+  updateSave();
+}
+
+function saved(message, ids, previous) {
+  const undoUrl = serverUrl;
+  async function undo() {
+    setBusy(true);
+    const result = await request("undo-capture", { ids, serverUrl: undoUrl });
+    setBusy(false);
+    if (!result.ok) {
+      feedback(result.error, "Retry undo", undo, true);
+      return;
+    }
+    if (previous) {
+      draft = previous;
+      changed();
+    }
+    feedback("Moved to Trash");
+    refreshSight();
+    editor.focus();
+  }
+  feedback(message, "Undo", undo);
+}
+
+async function saveDraft() {
+  if (busy || (!draft.page && !bodyText())) return;
+  showPanel(null);
+  setBusy(true);
+  feedback("Saving…");
+  const todo = isTodo();
+  const result = await request("save-quick-note", {
+    body: [bodyText(), draft.page?.url].filter(Boolean).join("\n\n"),
+    title: draft.page?.title,
+    pinned: draft.pinned,
+    inSight: draft.inSight,
+    todo,
+    tagIds: draft.tags.map(tag => tag.id),
+    draftKey,
+    version: draft.version,
+  });
+  setBusy(false);
+  if (result.ok) {
+    const previous = draft;
+    draft = emptyDraft();
+    renderDraft();
+    saved(todo ? "TODO saved" : previous.page ? "Saved with page link" : "Note saved", result.ids, previous);
+  } else {
+    feedback(result.error, "Retry", saveDraft, true);
+  }
+  refreshSight();
+  editor.focus();
+}
+
+async function saveTabs(pages, ids = []) {
+  if (busy) return;
+  showPanel(null);
+  setBusy(true);
+  feedback("Saving tabs…");
+  const result = await request("save-tabs", { tabs: pages });
+  setBusy(false);
+  if (!result.ok) {
+    feedback(result.error, null, null, true);
+    return;
+  }
+  ids.push(...result.ids);
+  if (result.failed.length) {
+    feedback(`Saved ${ids.length}, failed ${result.failed.length}`, "Retry failed", () => saveTabs(result.failed, ids), true);
+    return;
+  }
+  saved(ids.length === 1 ? "Saved 1 tab" : `Saved ${ids.length} tabs as separate notes`, ids);
+}
+
+save.onclick = saveDraft;
+main.onkeydown = event => {
+  if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey) || event.isComposing) return;
+  event.preventDefault();
+  saveDraft();
+};
+
+async function loadErrors() {
+  const { recentErrors = [] } = await chrome.storage.local.get("recentErrors");
+  $("errors").hidden = recentErrors.length === 0;
+  $("history").replaceChildren();
+  for (const error of recentErrors) {
+    const row = document.createElement("div");
+    row.textContent = new Date(error.time).toLocaleString() + " · " + error.message;
+    $("history").append(row);
+  }
+}
+
+$("clear").onclick = async () => {
+  await chrome.storage.local.remove("recentErrors");
+  loadErrors();
+};
+
+$("connection").onsubmit = async event => {
+  event.preventDefault();
+  $("save").disabled = true;
+  $("result").textContent = "Testing connection…";
+  const result = await request("test-connection", { url: $("serverUrl").value });
+  $("save").disabled = false;
+  $("result").classList.toggle("error", !result.ok);
+  $("result").textContent = result.ok ? "Connected and saved" : result.error;
+  if (result.ok) {
+    if (serverUrl !== result.serverUrl) feedback("");
+    serverUrl = result.serverUrl;
+    $("serverUrl").value = serverUrl;
+    refreshTags();
+    refreshSight();
+  }
+  loadErrors();
+};
+
+async function start() {
+  if (/Mac/.test(navigator.platform)) $("quickNoteHint").textContent = "⌘ ↵";
+  const [config, stored] = await Promise.all([
+    chrome.storage.sync.get({ serverUrl: "http://localhost:3001" }),
+    chrome.storage.session.get(draftKey),
+  ]);
+  serverUrl = config.serverUrl;
+  $("serverUrl").value = serverUrl;
+  if (!draft.version && stored[draftKey]) draft = stored[draftKey];
+  renderDraft();
+  loadTabs();
+  refreshTags();
+  refreshSight();
+}
+
+// Some browsers give the popup focus after its first frame.
+function focusNote() {
+  if (document.activeElement === document.body) editor.focus();
+}
+window.addEventListener("focus", focusNote, { once: true });
+requestAnimationFrame(focusNote);
+start();

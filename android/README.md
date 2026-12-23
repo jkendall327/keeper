@@ -11,6 +11,8 @@ A native Android 8+ companion for one Keeper server. Capture, read, edit and org
 
 Saved notes marked **On phone only** survive a restart. Don't uninstall or clear app data with pending notes. The app requests sync after saving, when opened, on manual refresh and roughly hourly as Android permits. The host must be awake, both user services running and the phone connected to the tailnet for sync. Background work can be delayed. After reconnecting, use **Menu → Sync now** for an immediate attempt.
 
+If the menu shows **Can’t reach Keeper. Check Tailscale.**, make sure Tailscale is connected on the phone and the server computer is awake. Keeper retries automatically.
+
 ## Updating the phone
 
 If you have a version before 0.5.0, install the latest `/keeper.apk` over your existing copy using Firefox once. Your pairing and notes stay in place. You can also use this route if the in-app updater is unavailable.

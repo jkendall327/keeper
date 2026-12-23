@@ -20,6 +20,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 data class Connection(val url: String, val key: String) {
@@ -36,7 +39,7 @@ class KeeperApp : Application(), ImageLoaderFactory {
     internal val updates by lazy { Updates(this) }
     val settings by lazy { getSharedPreferences("pairing", MODE_PRIVATE) }
     val drafts by lazy { getSharedPreferences("drafts", MODE_PRIVATE) }
-    val status = MutableStateFlow<String?>(null)
+    internal val status = MutableStateFlow<SyncStatus?>(null)
     val lock = Any()
     fun connection() = Connection(settings.getString("origin", BuildConfig.DEFAULT_ORIGIN).orEmpty(),
         settings.getString("token", "").orEmpty())
@@ -70,11 +73,45 @@ class KeeperApp : Application(), ImageLoaderFactory {
 
 class ApiFailure(val code: Int) : IOException()
 
+internal enum class SyncStatus(val text: String, val needsAttention: Boolean = false) {
+    Syncing("Syncing…"),
+    Pairing("Check pairing key", true),
+    Denied("Device not allowed", true),
+    Review("Review unsynced notes"),
+    Unreachable("Can’t reach Keeper. Check Tailscale.", true),
+    Paused("Sync paused · will retry")
+}
+
 class SyncEngine(private val store: Store, private val connection: Connection) {
     companion object {
-        private val client = OkHttpClient.Builder()
+        private val sharedClient = OkHttpClient.Builder()
             .followRedirects(false).followSslRedirects(false)
             .connectTimeout(12, TimeUnit.SECONDS).callTimeout(120, TimeUnit.SECONDS).build()
+    }
+
+    // A pooled socket can be stale. Count only actual responses, and distinguish a
+    // transfer timeout from a failed reconnect when OkHttp retries on a fresh socket.
+    private var receivedResponse = false
+    private var transferFailure: IOException? = null
+    private val client = sharedClient.newBuilder().addNetworkInterceptor { chain ->
+        try {
+            chain.proceed(chain.request()).also { receivedResponse = true }
+        } catch (e: IOException) {
+            transferFailure = e
+            throw e
+        }
+    }.build()
+
+    internal fun failureStatus(error: Exception): SyncStatus = when (error) {
+        is UnknownHostException, is SocketException, is SocketTimeoutException ->
+            if (receivedResponse || error === transferFailure) SyncStatus.Paused else SyncStatus.Unreachable
+        is ApiFailure -> when (error.code) {
+            401 -> SyncStatus.Pairing
+            403 -> SyncStatus.Denied
+            400, 404, 409, 413, 415, 422 -> SyncStatus.Review
+            else -> SyncStatus.Paused
+        }
+        else -> SyncStatus.Paused
     }
 
     private fun request(path: String) = Request.Builder()
@@ -110,6 +147,8 @@ class SyncEngine(private val store: Store, private val connection: Connection) {
     }
 
     fun run(stopped: () -> Boolean = { false }) {
+        receivedResponse = false
+        transferFailure = null
         // A second pass can send edits to newly created notes after their image IDs are known.
         val created = syncNotes(stopped)
         if (!stopped() && created.isNotEmpty() && store.edits().any { it.next.id in created }) syncNotes(stopped)
@@ -202,9 +241,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         return synchronized(app.lock) {
             val connection = app.connection()
             if (isStopped || !connection.valid) return@synchronized Result.success()
-            app.status.value = "Syncing…"
+            app.status.value = SyncStatus.Syncing
+            val engine = SyncEngine(app.store, connection)
             try {
-                SyncEngine(app.store, connection).run { isStopped }
+                engine.run { isStopped }
                 if (!isStopped) {
                     app.settings.edit().putLong("last", System.currentTimeMillis()).apply()
                     app.status.value = null
@@ -214,12 +254,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
                 Result.success()
             } catch (e: Exception) {
                 val code = (e as? ApiFailure)?.code
-                app.status.value = when (code) {
-                    401 -> "Check pairing key"
-                    403 -> "Device not allowed"
-                    400, 404, 409, 413, 415, 422 -> "Review unsynced notes"
-                    else -> "Sync paused · will retry"
-                }
+                app.status.value = engine.failureStatus(e)
                 if (code != null && code in 400..499 && code !in listOf(408, 429)) Result.failure()
                 else Result.retry()
             }

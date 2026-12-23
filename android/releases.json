@@ -1,4 +1,5 @@
 {
+  "0.6.2": "If Keeper can’t reach your server, a dot on the menu points to a reminder to check Tailscale.",
   "0.6.1": "Notes stay selected after you edit tags in bulk, so you can change more tags or archive the same notes.",
   "0.6.0": "Combine search with tags, locations, links and duplicates. Shuffle notes within each section or long-press a note to select all results.",
   "0.5.1": "Browse Untagged, Links and Duplicates in the drawer. Long-press to edit tags on several notes together.",

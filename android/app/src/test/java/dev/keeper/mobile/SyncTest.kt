@@ -14,6 +14,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -27,6 +30,26 @@ class SyncTest {
     @After fun close() {
         server.shutdown()
         store.close()
+    }
+
+    @Test fun tailscaleReminderOnlyWhenSyncCannotConnect() {
+        val sync = engine
+        assertEquals(SyncStatus.Unreachable, sync.failureStatus(UnknownHostException()))
+        assertEquals(SyncStatus.Unreachable, sync.failureStatus(SocketTimeoutException()))
+        assertEquals(SyncStatus.Paused, sync.failureStatus(IOException()))
+        server.enqueue(MockResponse().setResponseCode(503))
+        val unavailable = assertThrows(ApiFailure::class.java) { sync.run() }
+        assertEquals(SyncStatus.Paused, sync.failureStatus(unavailable))
+        assertEquals(SyncStatus.Paused, sync.failureStatus(SocketTimeoutException()))
+
+        server.shutdown()
+        val note = capture("offline")
+        val refused = assertThrows(IOException::class.java) { sync.run() }
+        val status = sync.failureStatus(refused)
+        assertEquals(SyncStatus.Unreachable, status)
+        assertTrue(status.needsAttention)
+        assertTrue(status.text.contains("Tailscale"))
+        assertEquals(listOf(note), store.notes(true))
     }
 
     @Test fun sharedPageSurvivesProcessRestart() {

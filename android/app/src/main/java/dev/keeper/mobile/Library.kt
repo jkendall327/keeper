@@ -95,7 +95,7 @@ fun Library(app: KeeperApp) {
     val options = remember(catalog) { catalog.keys.toList() }
     val pending = remember(all) { all.count { it.pending } }
     val attention = update.phase == UpdatePhase.Ready || remember(all) { all.any { it.issue != null } } ||
-        status == "Check pairing key" || status == "Device not allowed" || !app.connection().valid
+        status?.needsAttention == true || !app.connection().valid
     // Read the results as state inside the animated list, so it never holds
     // a previous snapshot while the search field is being updated.
     var tagging by remember { mutableStateOf<List<Note>?>(null) }
@@ -228,7 +228,7 @@ fun Library(app: KeeperApp) {
         if (data != null && current == null) selected = null
     }
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen, drawerContent = {
-        LibraryDrawer(app, filters.drawerView, filters.tags, catalog, draftCount, pending, status,
+        LibraryDrawer(app, filters.drawerView, filters.tags, catalog, draftCount, pending, status?.text,
             select = { afterDrawer { navigate(Filters.from(it)) } }, tag = { afterDrawer { showTag(it) } },
             tags = { afterDrawer(::openFilters) }, drafts = { afterDrawer { draftDialog = true } },
             readyVersion = update.release?.version?.takeIf { update.phase == UpdatePhase.Ready },

@@ -102,8 +102,10 @@ open class CaptureActivity : ComponentActivity() {
             try {
                 withContext(Dispatchers.IO) {
                     val original = base
-                    if (original == null) app.store.capture(draft.body, draft.title, false, pinned, draft.images, tags)
-                    else {
+                    if (original == null) {
+                        val note = app.store.capture(draft.body, draft.title, false, pinned, draft.images, tags)
+                        setResult(RESULT_OK, Intent().putExtra("created", note.id))
+                    } else {
                         require(draft.body.toByteArray().size + draft.title.toByteArray().size < 750_000)
                         app.store.edit(original, original.copy(title = draft.title, body = draft.body, tags = tags, pinned = pinned))
                     }

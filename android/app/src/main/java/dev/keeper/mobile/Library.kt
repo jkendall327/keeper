@@ -3,6 +3,8 @@ package dev.keeper.mobile
 import android.content.Intent
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -37,7 +39,7 @@ private data class LibraryData(val notes: List<Note>, val catalog: Map<String, S
     val search = LibrarySearch(notes)
 }
 
-private data class Results(val filters: Filters, val query: String,
+private data class Results(val data: LibraryData, val filters: Filters, val query: String,
                            val groups: Map<Section, List<Note>>)
 
 // Keep the visible order stable through local edits and acknowledgements. New
@@ -98,13 +100,17 @@ fun Library(app: KeeperApp) {
         status?.needsAttention == true || !app.connection().valid
     // Read the results as state inside the animated list, so it never holds
     // a previous snapshot while the search field is being updated.
+    var created by rememberSaveable { mutableStateOf<String?>(null) }
+    val compose = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        created = it.data?.getStringExtra("created")
+    }
     var tagging by remember { mutableStateOf<List<Note>?>(null) }
     val result by produceState<Results?>(null, data, filters, query) {
         val source = data ?: return@produceState
         val conditions = filters
         val text = query
         value = withContext(Dispatchers.Default) {
-            Results(conditions, text, source.search.results(conditions, text))
+            Results(source, conditions, text, source.search.results(conditions, text))
         }
     }
     val ready by remember { derivedStateOf {
@@ -222,7 +228,7 @@ fun Library(app: KeeperApp) {
                 val label = draft.optString("title").ifBlank { draft.optString("body").ifBlank { "Image draft" } }
                 Text(label, Modifier.fillMaxWidth().clickable {
                     draftDialog = false
-                    context.startActivity(Intent(context, EditActivity::class.java).putExtra("draft", id))
+                    compose.launch(Intent(context, EditActivity::class.java).putExtra("draft", id))
                 }.padding(vertical = 14.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -235,6 +241,23 @@ fun Library(app: KeeperApp) {
     val current = all.find { it.id == selected }
     LaunchedEffect(data, selected) {
         if (data != null && current == null) selected = null
+    }
+    // A new note joins the top of the list. Say so when that is out of view, without moving the reader.
+    LaunchedEffect(created, data, result) {
+        val id = created ?: return@LaunchedEffect
+        val shown = data ?: return@LaunchedEffect
+        if (ready?.data !== shown || shown.notes.none { it.id == id }) return@LaunchedEffect
+        // Wait for the list to lay out the new results.
+        repeat(2) { withFrameNanos {} }
+        created = null
+        if (scroll.layoutInfo.visibleItemsInfo.any { it.key == id }) return@LaunchedEffect
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            if (snackbar.showSnackbar("Saved", "View", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                focus.clearFocus()
+                selected = id
+            }
+        }
     }
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen, drawerContent = {
         LibraryDrawer(app, filters.drawerView, filters.tags, catalog, draftCount, pending, status?.text,
@@ -268,7 +291,7 @@ fun Library(app: KeeperApp) {
                         onClick = {
                             val chosen = filters.tags
                             val tags = if (filters.view == Filter.Tasks && chosen.none { it.equals("TODO", true) }) chosen + "TODO" else chosen
-                            context.startActivity(Intent(context, EditActivity::class.java)
+                            compose.launch(Intent(context, EditActivity::class.java)
                                 .putStringArrayListExtra("tags", ArrayList(tags)))
                         })
                 }) { padding ->

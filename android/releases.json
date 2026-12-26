@@ -1,4 +1,5 @@
 {
+  "0.6.4": "If a note you add lands out of view, Keeper confirms it was saved and lets you open it without losing your place.",
   "0.6.3": "The search bar no longer flickers or shifts your place while scrolling, and new notes appear when you’re at the top. Fixed quick checklist taps and organizing notes that only have a title.",
   "0.6.2": "If Keeper can’t reach your server, a dot on the menu points to a reminder to check Tailscale.",
   "0.6.1": "Notes stay selected after you edit tags in bulk, so you can change more tags or archive the same notes.",

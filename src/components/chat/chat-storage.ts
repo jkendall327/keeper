@@ -102,19 +102,23 @@ function collectNoteLinkIds(messages: ChatMessage[]): string[] {
   return ids;
 }
 
-export async function hydrateNoteLinks(keeper: KeeperClient, messages: ChatMessage[]): Promise<ChatMessage[]> {
+/** Look up every linked note once and return a function that brings messages up to date. */
+export async function resolveNoteLinks(keeper: KeeperClient, messages: ChatMessage[]) {
   const ids = collectNoteLinkIds(messages);
-  if (ids.length === 0) return messages;
-  const resolved = await keeper.notes.resolve(ids.map(toNoteId));
+  const resolved = ids.length === 0 ? [] : await keeper.notes.resolve(ids.map(toNoteId));
   const byId = new Map<string, NoteLink>(resolved.map((item) => [
     item.id,
     item.status === 'found'
       ? { id: item.id, status: 'found' as const, note: snapshotNoteLink(item.note) }
       : { id: item.id, status: 'missing' as const, note: null },
   ]));
-  return messages.map((msg) => {
-    if (msg.role !== 'tool' || msg.toolResult.noteLinks === undefined) return msg;
-    const noteLinks = msg.toolResult.noteLinks.map((link) => byId.get(link.id) ?? link);
-    return { ...msg, toolResult: { ...msg.toolResult, noteLinks } };
-  });
+  return (current: ChatMessage[]): ChatMessage[] => {
+    const next = current.map((msg) => {
+      if (msg.role !== 'tool' || msg.toolResult.noteLinks === undefined) return msg;
+      const noteLinks = msg.toolResult.noteLinks.map((link) => byId.get(link.id) ?? link);
+      if (JSON.stringify(noteLinks) === JSON.stringify(msg.toolResult.noteLinks)) return msg;
+      return { ...msg, toolResult: { ...msg.toolResult, noteLinks } };
+    });
+    return next.every((msg, index) => msg === current[index]) ? current : next;
+  };
 }

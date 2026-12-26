@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import type { NoteWithTags } from '../../db/types.ts';
 import { useKeeperServices } from '../../services.ts';
 import { MarkdownPreview } from '../MarkdownPreview.tsx';
@@ -97,8 +97,9 @@ export function NoteModalEditor({
 
   const handleBodyKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
 
-    if (ctrl && !e.shiftKey && e.key === 'z') {
+    if (ctrl && !e.shiftKey && key === 'z') {
       e.preventDefault();
       pushBodyCheckpoint(body);
       if (bodyHistoryIndexRef.current > 0) {
@@ -109,7 +110,7 @@ export function NoteModalEditor({
       return;
     }
 
-    if (ctrl && (e.key === 'y' || (e.shiftKey && e.key === 'z'))) {
+    if (ctrl && (key === 'y' || (e.shiftKey && key === 'z'))) {
       e.preventDefault();
       if (bodyHistoryIndexRef.current < bodyHistoryRef.current.length - 1) {
         bodyHistoryIndexRef.current++;
@@ -170,14 +171,6 @@ export function NoteModalEditor({
     onBodyChange(newValue);
   };
 
-  // Reset undo history when a different note is opened.
-  // Intentionally omits note.body so DB refreshes do not wipe in-modal undo history.
-  useEffect(() => {
-    bodyHistoryRef.current = [note.body];
-    bodyHistoryIndexRef.current = 0;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note.id]);
-
   useAutosizingTextarea(textareaRef, body);
 
   return (
@@ -202,7 +195,7 @@ export function NoteModalEditor({
           className={styles.livePreview}
           content={body}
           requireImage
-          onCheckboxToggle={onToggle}
+          onCheckboxToggle={(newBody) => { onToggle(newBody); return undefined; }}
         />
       )}
       <NoteModalImagePreview

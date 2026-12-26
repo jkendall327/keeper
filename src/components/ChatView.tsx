@@ -10,9 +10,9 @@ import { ChatHeader } from './chat/ChatHeader.tsx';
 import { ChatMessages } from './chat/ChatMessages.tsx';
 import { fetchModels, type ModelOption } from './chat/chat-models.ts';
 import {
-  hydrateNoteLinks,
   makeConversationId,
   readStoredConversations,
+  resolveNoteLinks,
   type StoredChatConversation,
   upsertConversation,
   writeStoredConversations,
@@ -61,8 +61,8 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
     replaceUserMessageAndRetry,
     regenerateAssistantMessage,
     confirmDelete,
-    clear,
     loadMessages,
+    updateMessages,
   } = useChatLoop({
     client,
     keeper,
@@ -71,13 +71,18 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
     onMessagesChange: handleMessagesChange,
   });
 
-  const refreshVisibleNoteLinks = useCallback(async (sourceMessages: ChatMessage[] = messages) => {
-    const hydrated = await hydrateNoteLinks(keeper, sourceMessages);
-    if (JSON.stringify(hydrated) !== JSON.stringify(sourceMessages)) {
-      loadMessages(hydrated);
-      handleMessagesChange(hydrated);
-    }
-  }, [handleMessagesChange, keeper, loadMessages, messages]);
+  // Patch links in place: a reply, a confirmation or a newer message may be under way.
+  const refreshNoteLinks = useCallback(async (isCurrent: () => boolean = () => true) => {
+    const conversationId = activeConversationIdRef.current;
+    const update = await resolveNoteLinks(keeper, messages);
+    if (!isCurrent() || activeConversationIdRef.current !== conversationId) return;
+    updateMessages(update);
+    setConversations((previous) => previous.map((conversation) => {
+      if (conversation.id !== conversationId) return conversation;
+      const updated = update(conversation.messages);
+      return updated === conversation.messages ? conversation : { ...conversation, messages: updated };
+    }));
+  }, [keeper, messages, updateMessages]);
 
   // Fetch available models
   useEffect(() => {
@@ -101,22 +106,27 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
   }, []);
 
   useEffect(() => {
-    if (loading || streaming !== '') return;
+    if (loading) return;
     let cancelled = false;
-    void hydrateNoteLinks(keeper, messages).then((hydrated) => {
-      if (cancelled || JSON.stringify(hydrated) === JSON.stringify(messages)) return;
-      loadMessages(hydrated);
-      handleMessagesChange(hydrated);
-    }).catch(() => {
+    refreshNoteLinks(() => !cancelled).catch(() => {
       // Stored chat history is allowed to be stale if hydration fails.
     });
     return () => {
       cancelled = true;
     };
-  }, [handleMessagesChange, keeper, loadMessages, loading, messages, streaming]);
+  }, [loading, refreshNoteLinks]);
 
-  // Auto-scroll to bottom
+  // Follow new text, unless the reader has scrolled up to read something else.
+  const following = useRef(true);
+  const lastScrollTop = useRef(0);
+  const handleScroll = (list: HTMLElement) => {
+    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    if (atEnd) following.current = true;
+    else if (list.scrollTop < lastScrollTop.current) following.current = false;
+    lastScrollTop.current = list.scrollTop;
+  };
   useEffect(() => {
+    if (!following.current) return;
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading, streaming]);
 
@@ -131,6 +141,7 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
     activeConversationIdRef.current = conversation.id;
     setActiveConversationId(conversation.id);
     setEditingMessageIndex(null);
+    following.current = true;
     loadMessages(conversation.messages);
   };
 
@@ -138,7 +149,7 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
     activeConversationIdRef.current = null;
     setActiveConversationId(null);
     setEditingMessageIndex(null);
-    clear();
+    loadMessages([]);
     inputRef.current?.focus();
   };
 
@@ -146,6 +157,7 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
     const trimmed = input.trim();
     if (trimmed === '' || loading || pendingConfirmation !== null) return;
     setInput('');
+    following.current = true;
     void send(trimmed);
   };
 
@@ -162,14 +174,14 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
   const handleOpenNote = async (id: string) => {
     const note = await keeper.notes.get(toNoteId(id));
     if (note === null) {
-      await refreshVisibleNoteLinks();
+      await refreshNoteLinks();
       return;
     }
     const [tags, settings] = await Promise.all([keeper.tags.list(), keeper.settings.get()]);
     setModalTags(tags);
     setModalShowLinkPreviews(settings.linkPreviewDisplayEnabled);
     setModalNote(note);
-    await refreshVisibleNoteLinks();
+    await refreshNoteLinks();
   };
 
   const modalNoteCommands: NoteCommands = {
@@ -182,7 +194,7 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
       const updated = await keeper.notes.update(noteInput);
       setModalNote(updated);
       onMutation();
-      await refreshVisibleNoteLinks();
+      await refreshNoteLinks();
       return updated;
     },
     delete: async (id) => {
@@ -193,14 +205,14 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
         await keeper.notes.trash(id);
       }
       onMutation();
-      await refreshVisibleNoteLinks();
+      await refreshNoteLinks();
       return true;
     },
     togglePin: async (id) => {
       const updated = await keeper.notes.togglePin(id);
       setModalNote(updated);
       onMutation();
-      await refreshVisibleNoteLinks();
+      await refreshNoteLinks();
     },
     archiveOrRestore: async (id) => {
       if (modalNote?.trashed === true) {
@@ -210,20 +222,20 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
         setModalNote(updated);
       }
       onMutation();
-      await refreshVisibleNoteLinks();
+      await refreshNoteLinks();
     },
     addTag: async (noteId, tagName) => {
       const updated = await keeper.tags.addToNote(noteId, tagName);
       setModalNote(updated);
       setModalTags(await keeper.tags.list());
       onMutation();
-      await refreshVisibleNoteLinks();
+      await refreshNoteLinks();
     },
     removeTag: async (noteId, tagName) => {
       const updated = await keeper.tags.removeFromNote(noteId, tagName);
       setModalNote(updated);
       onMutation();
-      await refreshVisibleNoteLinks();
+      await refreshNoteLinks();
     },
   };
 
@@ -250,6 +262,7 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
         pendingConfirmation={pendingConfirmation}
         editingMessageIndex={editingMessageIndex}
         messagesEndRef={messagesEndRef}
+        onScroll={handleScroll}
         onOpenNote={(id) => { void handleOpenNote(id); }}
         onStartEdit={setEditingMessageIndex}
         onCancelEdit={() => { setEditingMessageIndex(null); }}
@@ -272,7 +285,8 @@ export function ChatView({ client, keeper, apiKey, advancedModeEnabled, onMutati
 
       <ChatComposer
         input={input}
-        loading={loading || pendingConfirmation !== null}
+        loading={loading}
+        disabled={pendingConfirmation !== null}
         inputRef={inputRef}
         onInputChange={setInput}
         onSubmit={handleSubmit}

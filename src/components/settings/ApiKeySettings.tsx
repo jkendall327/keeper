@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTransientState } from '../../hooks/useTransientState.ts';
 import { Icon } from '../Icon.tsx';
 import { clearApiKey, getApiKey, isLLMConfigured, setApiKey } from '../../llm/client.ts';
 import styles from '../SettingsModal.module.css';
@@ -6,21 +7,20 @@ import styles from '../SettingsModal.module.css';
 export function ApiKeySettings() {
   const [key, setKey] = useState(() => getApiKey() ?? '');
   const [configured, setConfigured] = useState(isLLMConfigured);
-  const [saved, setSaved] = useState(false);
+  const [saved, showSaved] = useTransientState(false, 1500);
 
   const handleSave = () => {
     if (key.trim() === '') return;
     setApiKey(key.trim());
     setConfigured(true);
-    setSaved(true);
-    setTimeout(() => { setSaved(false); }, 1500);
+    showSaved(true);
   };
 
   const handleClear = () => {
     clearApiKey();
     setKey('');
     setConfigured(false);
-    setSaved(false);
+    showSaved(false);
   };
 
   return (

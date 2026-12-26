@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { ToastContext } from './toast.ts';
 import { TODO_TAG, type CreateNoteInput } from '../db/types.ts';
 
 interface UseWebShareTargetOptions {
@@ -8,6 +9,7 @@ interface UseWebShareTargetOptions {
 
 export function useWebShareTarget({ createNote }: UseWebShareTargetOptions) {
   const navigate = useNavigate();
+  const notify = useContext(ToastContext);
   const processedShareUrl = useRef<string | null>(null);
 
   useEffect(() => {
@@ -31,10 +33,16 @@ export function useWebShareTarget({ createNote }: UseWebShareTargetOptions) {
 
     void (async () => {
       if (body !== '') {
-        await createNote({ body, pinned: params.get('pin') === '1', ...(todo ? { initialTagNames: [TODO_TAG] } : {}) });
+        try {
+          await createNote({ body, pinned: params.get('pin') === '1', ...(todo ? { initialTagNames: [TODO_TAG] } : {}) });
+        } catch {
+          // Stay on this address so reloading tries again with the same text.
+          notify({ message: 'Could not save note. Try again.', error: true });
+          return;
+        }
       }
 
       await navigate({ to: todo ? '/todos' : '/inbox', replace: true, search: {} });
     })();
-  }, [createNote, navigate]);
+  }, [createNote, navigate, notify]);
 }

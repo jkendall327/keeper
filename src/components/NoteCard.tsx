@@ -51,9 +51,11 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    cancelLongPress();
     if ((e.target as HTMLElement).closest('button, a, input') !== null) return;
     const touch = e.touches[0];
-    if (touch === undefined) return;
+    // A second finger means a pinch, not a long press.
+    if (touch === undefined || e.touches.length > 1) return;
     touchStart.current = { x: touch.clientX, y: touch.clientY };
     longPressFired.current = false;
     longPressTimer.current = setTimeout(() => {
@@ -77,10 +79,19 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
     cancelLongPress();
   };
 
-  const handleCheckboxToggle = (newBody: string) => {
-    void noteCommands.update({ id: note.id, body: newBody, revision: note.revision }).catch(() => {
+  // Tasks can be ticked faster than they save. Apply each to the previous result;
+  // toggling never moves another marker, so indexes into this body stay valid.
+  const checkboxSave = useRef<Promise<NoteWithTags> | null>(null);
+  const handleCheckboxToggle = async (_newBody: string, index: number) => {
+    const save = saveCheckbox(note, checkboxSave.current, index, noteCommands.update);
+    checkboxSave.current = save;
+    try {
+      await save;
+      return true;
+    } catch {
       window.alert('Could not update this checkbox. Refresh the note and try again.');
-    });
+      return false;
+    }
   };
 
   return (
@@ -265,6 +276,20 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
     </div>
   );
 });
+
+async function saveCheckbox(
+  shown: NoteWithTags,
+  previous: Promise<NoteWithTags> | null,
+  index: number,
+  update: NoteCommands['update'],
+) {
+  // A failed save already reported itself. Carry on from what the card shows.
+  const saved = await previous?.catch(() => null) ?? null;
+  const note = saved !== null && (saved.revision ?? 0) > (shown.revision ?? 0) ? saved : shown;
+  const mark = note.body[index + 1] === ' ' ? 'x' : ' ';
+  const body = `${note.body.slice(0, index)}[${mark}]${note.body.slice(index + 3)}`;
+  return update({ id: note.id, body, revision: note.revision });
+}
 
 function NotePreviewImage({ previewImage }: { previewImage: SelectedPreviewImage }) {
   const [failed, setFailed] = useState(false);

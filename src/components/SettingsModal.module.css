@@ -12,6 +12,7 @@
 /* ── Settings Modal ─────────────────────────────────────── */
 
 .modal {
+  outline: none;
   background: var(--surface-card);
   border-radius: var(--radius-lg);
   padding: 24px;

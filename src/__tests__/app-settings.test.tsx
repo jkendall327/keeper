@@ -330,6 +330,6 @@ it('settings button renders the settings icon glyph', async () => {
     expect(screen.getByRole('heading', { name: 'Database' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Backups' })).toBeInTheDocument();
     expect(screen.getByText('Data path')).toBeInTheDocument();
-    expect(screen.getAllByText(/keeper-test-data-/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/\/tests\/keeper-/).length).toBeGreaterThan(0);
   });
 });

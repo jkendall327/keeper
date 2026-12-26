@@ -5,14 +5,15 @@ import styles from '../ChatView.module.css';
 interface ChatComposerProps {
   input: string;
   loading: boolean;
+  disabled: boolean;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   onInputChange: (value: string) => void;
   onSubmit: () => void;
 }
 
-export function ChatComposer({ input, loading, inputRef, onInputChange, onSubmit }: ChatComposerProps) {
+export function ChatComposer({ input, loading, disabled, inputRef, onInputChange, onSubmit }: ChatComposerProps) {
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       onSubmit();
     }
@@ -28,12 +29,14 @@ export function ChatComposer({ input, loading, inputRef, onInputChange, onSubmit
         onChange={(e) => { onInputChange(e.target.value); }}
         onKeyDown={handleKeyDown}
         rows={1}
-        disabled={loading}
+        // Disabling the field would drop the cursor after every message.
+        readOnly={loading}
+        disabled={disabled}
       />
       <button
         className={styles.sendButton}
         onClick={onSubmit}
-        disabled={loading || input.trim() === ''}
+        disabled={loading || disabled || input.trim() === ''}
         aria-label="Send message"
       >
         <Icon name="send" size={20} />

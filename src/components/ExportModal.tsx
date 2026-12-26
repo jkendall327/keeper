@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { clsx } from 'clsx';
+import { useTransientState } from '../hooks/useTransientState.ts';
 import type { NoteWithTags } from '../db/types.ts';
 import { extractUrls } from '../db/url-detect.ts';
+import { useDialogDismiss } from '../hooks/useDialogDismiss.ts';
 import styles from './ExportModal.module.css';
 
 type Mode = 'text' | 'urls';
@@ -14,9 +16,10 @@ interface ExportModalProps {
 }
 
 export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: ExportModalProps) {
+  const dialogRef = useDialogDismiss<HTMLDivElement>(onClose);
   const [mode, setMode] = useState<Mode>('text');
   const [sorted, setSorted] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyResult, showCopyResult] = useTransientState<'copied' | 'failed' | null>(null, 2000);
   const [separator, setSeparator] = useState<'\n' | '\n\n'>('\n');
   const [exportedNotes, setExportedNotes] = useState<NoteWithTags[] | null>(null);
   const exportCompleted = exportedNotes !== null && notes.length > 0 &&
@@ -34,7 +37,8 @@ export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: Ex
 
   const output = mode === 'text' ? textOutput : urlOutput;
 
-  const [copyFailed, setCopyFailed] = useState(false);
+  const copied = copyResult === 'copied';
+  const copyFailed = copyResult === 'failed';
   const deleteLabel = deletesPermanently
     ? `Permanently delete ${notes.length === 1 ? 'this note' : `these ${String(notes.length)} notes`}`
     : `Move ${notes.length === 1 ? 'this note' : `these ${String(notes.length)} notes`} to trash`;
@@ -42,13 +46,10 @@ export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: Ex
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(output);
-      setCopied(true);
-      setCopyFailed(false);
+      showCopyResult('copied');
       setExportedNotes(notes);
-      setTimeout(() => { setCopied(false); }, 1500);
     } catch {
-      setCopyFailed(true);
-      setTimeout(() => { setCopyFailed(false); }, 2000);
+      showCopyResult('failed');
     }
   };
 
@@ -71,7 +72,7 @@ export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: Ex
 
   return (
     <div className={styles.backdrop} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={styles.modal} role="dialog" aria-label="Export notes">
+      <div ref={dialogRef} tabIndex={-1} className={styles.modal} role="dialog" aria-label="Export notes">
         <div className={styles.tabs}>
           <button
             className={clsx(styles.tab, mode === 'text' && styles.tabActive)}

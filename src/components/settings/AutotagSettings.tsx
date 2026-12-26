@@ -9,7 +9,7 @@ interface AutotagSettingsProps {
 }
 
 export function AutotagSettings({ allTags }: AutotagSettingsProps) {
-  const { data: rules = [], isFetching: rulesLoading } = useAutoTagRules();
+  const { data: rules = [], isPlaceholderData: rulesLoading } = useAutoTagRules();
   const { createRule, deleteRule: deleteRuleMutation, updateRule } = useAutoTagRuleMutations();
   const [pattern, setPattern] = useState('');
   const [tagDraft, setTagDraft] = useState('');
@@ -107,8 +107,12 @@ export function AutotagSettings({ allTags }: AutotagSettingsProps) {
 
   const deleteRule = async (rule: AutoTagRule) => {
     if (!window.confirm(`Delete autotag rule /${rule.pattern}/?`)) return;
-    await deleteRuleMutation(rule.id);
-    if (editingId === rule.id) resetRuleForm();
+    try {
+      await deleteRuleMutation(rule.id);
+      if (editingId === rule.id) resetRuleForm();
+    } catch (error) {
+      setRuleError(error instanceof Error ? error.message : 'Unable to delete rule');
+    }
   };
 
   useEffect(() => clearTagBlurTimeout, []);

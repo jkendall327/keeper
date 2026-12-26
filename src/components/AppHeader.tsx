@@ -52,6 +52,7 @@ export function AppHeader({
     handleRunCleanupActions,
     selectedNoteIds,
   } = bulkActions;
+  if (showBulkTagApplier && selectedNoteIds.size === 0) setShowBulkTagApplier(false);
   const handleAddTagToSelectedNotes = async (noteIds: NoteId[], tagName: string) => {
     await onAddTagToNotes(noteIds, tagName);
     setShowBulkTagApplier(false);

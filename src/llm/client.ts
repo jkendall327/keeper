@@ -11,12 +11,21 @@ export function getApiKey(): string | null {
   }
 }
 
+const keyListeners = new Set<() => void>();
+
+export function subscribeToApiKey(listener: () => void) {
+  keyListeners.add(listener);
+  return () => { keyListeners.delete(listener); };
+}
+
 export function setApiKey(key: string): void {
   localStorage.setItem(STORAGE_KEY, key);
+  keyListeners.forEach(listener => { listener(); });
 }
 
 export function clearApiKey(): void {
   localStorage.removeItem(STORAGE_KEY);
+  keyListeners.forEach(listener => { listener(); });
 }
 
 export function isLLMConfigured(): boolean {
@@ -27,8 +36,7 @@ export function isLLMConfigured(): boolean {
 let cachedClient: LLMClient | null = null;
 let cachedClientKey: string | null = null;
 
-export function getLLMClient(): LLMClient | null {
-  const key = getApiKey();
+export function getLLMClient(key = getApiKey()): LLMClient | null {
   if (key === null || key.trim() === "") {
     cachedClient = null;
     cachedClientKey = null;

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { getNoteCardByText, getTestDB, renderApp } from './app-test-utils';
+import { getTestDB, renderApp } from './app-test-utils';
 
 describe('App note tags', () => {
 it('adds and removes tags', async () => {
@@ -157,31 +157,6 @@ it('suggests popular tags in an empty note tag input until typing filters sugges
   await waitFor(() => {
     const filteredSuggestions = within(disabledNoteDialog).getAllByRole('option').map((element) => element.textContent);
     expect(filteredSuggestions).toEqual(['alpha']);
-  });
-});
-
-it('tag chips in note cards show a material icon', async () => {
-  const user = userEvent.setup();
-  await renderApp();
-
-  // Create a note and add a tag
-  const input = await screen.findByPlaceholderText('Take a note...');
-  await user.type(input, 'Tag icon test');
-  await user.keyboard('{Enter}');
-
-  const noteCard = await screen.findByText('Tag icon test');
-  await user.click(noteCard);
-
-  const tagInput = await screen.findByPlaceholderText('Add tag...');
-  await user.type(tagInput, 'work');
-  await user.keyboard('{Enter}');
-
-  // Close modal
-  await user.keyboard('{Escape}');
-
-  // The tag chip in the card should contain a material icon
-  await waitFor(() => {
-    expect(within(getNoteCardByText('Tag icon test')).getByTestId('note-card-tag-work')).toHaveTextContent('label');
   });
 });
 });

@@ -1,7 +1,8 @@
+import { useSyncExternalStore } from 'react';
 import { ChatView } from './ChatView.tsx';
 import { Icon } from './Icon.tsx';
 import { useKeeperServices } from '../services.ts';
-import { getApiKey, getLLMClient } from '../llm/client.ts';
+import { getApiKey, getLLMClient, subscribeToApiKey } from '../llm/client.ts';
 import { useRefreshKeeperData } from '../hooks/useKeeperQuery.ts';
 import styles from './ChatPanel.module.css';
 
@@ -12,8 +13,9 @@ interface ChatPanelProps {
 export function ChatPanel({ advancedModeEnabled }: ChatPanelProps) {
   const { client } = useKeeperServices();
   const refresh = useRefreshKeeperData();
-  const llmClient = getLLMClient();
-  const apiKey = getApiKey();
+  // Settings can change the key while this panel is open.
+  const apiKey = useSyncExternalStore(subscribeToApiKey, getApiKey);
+  const llmClient = getLLMClient(apiKey);
 
   if (llmClient === null || apiKey === null) {
     return (
@@ -27,6 +29,7 @@ export function ChatPanel({ advancedModeEnabled }: ChatPanelProps) {
 
   return (
     <ChatView
+      key={apiKey}
       client={llmClient}
       keeper={client}
       apiKey={apiKey}

@@ -9,6 +9,7 @@ import { NotesSettings } from './settings/NotesSettings.tsx';
 import { SystemStatusSettings } from './settings/SystemStatusSettings.tsx';
 import { useAppSettings, useTags } from '../hooks/useKeeperQuery.ts';
 import { useAutoApplyActiveTag } from '../settings.ts';
+import { useDialogDismiss } from '../hooks/useDialogDismiss.ts';
 import styles from './SettingsModal.module.css';
 
 type SettingsTab = 'api' | 'autotag' | 'notes' | 'link-previews' | 'backup-import' | 'system';
@@ -29,6 +30,7 @@ const tabs: { id: SettingsTab; label: string }[] = [
 export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
+  const dialogRef = useDialogDismiss<HTMLDivElement>(onClose);
   const [activeTab, setActiveTab] = useState<SettingsTab>('api');
   const appSettings = useAppSettings();
   const { data: allTags } = useTags();
@@ -40,7 +42,7 @@ export function SettingsModal({
       data-testid="settings-modal-backdrop"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className={styles.modal} role="dialog" aria-labelledby="settings-modal-title">
+      <div ref={dialogRef} tabIndex={-1} className={styles.modal} role="dialog" aria-labelledby="settings-modal-title">
         <div className={styles.header}>
           <h2 id="settings-modal-title">Settings</h2>
           <button className={styles.closeBtn} onClick={onClose} aria-label="Close settings">

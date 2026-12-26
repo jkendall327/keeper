@@ -20,6 +20,7 @@ interface ChatMessagesProps {
   pendingConfirmation: PendingConfirmation | null;
   editingMessageIndex: number | null;
   messagesEndRef: RefObject<HTMLDivElement | null>;
+  onScroll: (list: HTMLElement) => void;
   onOpenNote: (id: string) => void;
   onStartEdit: (index: number) => void;
   onCancelEdit: () => void;
@@ -35,6 +36,7 @@ export function ChatMessages({
   pendingConfirmation,
   editingMessageIndex,
   messagesEndRef,
+  onScroll,
   onOpenNote,
   onStartEdit,
   onCancelEdit,
@@ -45,7 +47,7 @@ export function ChatMessages({
   const streamingHtml = streaming === '' ? '' : renderMarkdownSafe(streaming);
 
   return (
-    <div className={styles.messages} aria-live="polite">
+    <div className={styles.messages} aria-live="polite" onScroll={(event) => { onScroll(event.currentTarget); }}>
       {messages.length === 0 && (
         <div className={styles.empty}>
           <Icon name="chat" size={48} />

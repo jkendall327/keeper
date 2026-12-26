@@ -33,6 +33,8 @@ export type ToolCall = {
 
 export interface ToolMetadata {
   terminal: boolean;
+  /** Changes notes or tags as soon as it runs. delete_note only asks. */
+  mutates: boolean;
 }
 
 // Kept only so chat histories written by older versions remain loadable.
@@ -129,24 +131,24 @@ function parseTagMutationArgs(args: unknown): ToolArgsByName["add_tag"] | null {
 }
 
 export const TOOL_SPECS = {
-  list_notes: { terminal: false, parseArgs: emptyArgs },
-  search_notes: { terminal: false, parseArgs: parseStringArg("query", { nonEmpty: true }) },
-  get_note: { terminal: false, parseArgs: parseStringArg("id") },
-  display_notes: { terminal: true, parseArgs: parseDisplayNotesArgs },
-  create_note: { terminal: false, parseArgs: parseCreateNoteArgs },
-  update_note: { terminal: false, parseArgs: parseUpdateNoteArgs },
-  delete_note: { terminal: false, parseArgs: parseStringArg("id") },
-  add_tag: { terminal: false, parseArgs: parseTagMutationArgs },
-  remove_tag: { terminal: false, parseArgs: parseTagMutationArgs },
-  get_notes_for_tag: { terminal: false, parseArgs: parseStringArg("tag_name", { nonEmpty: true }) },
-  get_untagged_notes: { terminal: false, parseArgs: emptyArgs },
-  list_tags: { terminal: false, parseArgs: emptyArgs },
-  toggle_pin: { terminal: false, parseArgs: parseStringArg("id") },
-  toggle_archive: { terminal: false, parseArgs: parseStringArg("id") },
+  list_notes: { terminal: false, mutates: false, parseArgs: emptyArgs },
+  search_notes: { terminal: false, mutates: false, parseArgs: parseStringArg("query", { nonEmpty: true }) },
+  get_note: { terminal: false, mutates: false, parseArgs: parseStringArg("id") },
+  display_notes: { terminal: true, mutates: false, parseArgs: parseDisplayNotesArgs },
+  create_note: { terminal: false, mutates: true, parseArgs: parseCreateNoteArgs },
+  update_note: { terminal: false, mutates: true, parseArgs: parseUpdateNoteArgs },
+  delete_note: { terminal: false, mutates: false, parseArgs: parseStringArg("id") },
+  add_tag: { terminal: false, mutates: true, parseArgs: parseTagMutationArgs },
+  remove_tag: { terminal: false, mutates: true, parseArgs: parseTagMutationArgs },
+  get_notes_for_tag: { terminal: false, mutates: false, parseArgs: parseStringArg("tag_name", { nonEmpty: true }) },
+  get_untagged_notes: { terminal: false, mutates: false, parseArgs: emptyArgs },
+  list_tags: { terminal: false, mutates: false, parseArgs: emptyArgs },
+  toggle_pin: { terminal: false, mutates: true, parseArgs: parseStringArg("id") },
+  toggle_archive: { terminal: false, mutates: true, parseArgs: parseStringArg("id") },
 } satisfies { [Name in ToolName]: ToolSpec<Name> };
 
 export const TOOL_METADATA: Record<ToolName, ToolMetadata> = Object.fromEntries(
-  Object.entries(TOOL_SPECS).map(([name, spec]) => [name, { terminal: spec.terminal }]),
+  Object.entries(TOOL_SPECS).map(([name, spec]) => [name, { terminal: spec.terminal, mutates: spec.mutates }]),
 ) as Record<ToolName, ToolMetadata>;
 
 export function isToolName(value: string): value is ToolName {

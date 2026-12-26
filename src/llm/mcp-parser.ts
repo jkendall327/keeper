@@ -17,7 +17,22 @@ export interface ParseResult {
   text: string;
 }
 
-const TOOL_CALL_REGEX = /```tool_call\s*\n([\s\S]*?)```/g;
+const FENCE = "```";
+const OPENING_FENCE = /```tool_call\s*\n/g;
+
+/** A note can contain code fences, so the first fence may still be inside the JSON. */
+function findClosingFence(response: string, start: number): number {
+  const first = response.indexOf(FENCE, start);
+  for (let end = first; end !== -1; end = response.indexOf(FENCE, end + 1)) {
+    try {
+      JSON.parse(response.slice(start, end));
+      return end;
+    } catch {
+      // Keep looking for the fence that completes the JSON.
+    }
+  }
+  return first;
+}
 
 function tryParseToolCall(jsonStr: string): ToolCall | null {
   try {
@@ -50,19 +65,21 @@ function tryParseToolCall(jsonStr: string): ToolCall | null {
 
 export function parseMCPResponse(response: string): ParseResult {
   const toolCalls: ToolCall[] = [];
-  let text = response;
+  let text = "";
+  let position = 0;
 
-  const matches = response.matchAll(TOOL_CALL_REGEX);
-  for (const match of matches) {
-    const jsonStr = match[1];
-    if (jsonStr === undefined) continue;
-    const toolCall = tryParseToolCall(jsonStr);
-    if (toolCall !== null) {
-      toolCalls.push(toolCall);
-    }
-    // Remove the matched block from the text
-    text = text.replace(match[0], "");
+  for (;;) {
+    OPENING_FENCE.lastIndex = position;
+    const opening = OPENING_FENCE.exec(response);
+    if (opening === null) break;
+    const start = OPENING_FENCE.lastIndex;
+    const end = findClosingFence(response, start);
+    if (end === -1) break;
+    const toolCall = tryParseToolCall(response.slice(start, end));
+    if (toolCall !== null) toolCalls.push(toolCall);
+    text += response.slice(position, opening.index);
+    position = end + FENCE.length;
   }
 
-  return { toolCalls, text: text.trim() };
+  return { toolCalls, text: (text + response.slice(position)).trim() };
 }

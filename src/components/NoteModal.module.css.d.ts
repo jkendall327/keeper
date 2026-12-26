@@ -4,6 +4,7 @@ declare const styles: {
   readonly "closeButton": string;
   readonly "conflict": string;
   readonly "editor": string;
+  readonly "editorBody": string;
   readonly "emptyWarning": string;
   readonly "header": string;
   readonly "imagePreviewButton": string;

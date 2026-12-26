@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useTransientState } from '../hooks/useTransientState.ts';
 import type { NoteWithTags } from '../db/types.ts';
 import { SightButton } from './InSight.tsx';
 import { Icon } from './Icon.tsx';
@@ -31,13 +31,12 @@ export function NoteActions({
   onDelete,
   onPin,
 }: NoteActionsProps) {
-  const [copied, setCopied] = useState(false);
+  const [copied, showCopied] = useTransientState(false, 1500);
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(copyText ?? note.body);
-      setCopied(true);
-      setTimeout(() => { setCopied(false); }, 1500);
+      showCopied(true);
     } catch (err) {
       console.error('Failed to copy note:', err);
     }
@@ -56,8 +55,7 @@ export function NoteActions({
       await onDelete();
       return;
     }
-    const result = await noteCommands.delete(note.id);
-    if (result === false) return;
+    await noteCommands.delete(note.id);
   };
 
   const handlePin = async () => {

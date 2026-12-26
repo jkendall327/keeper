@@ -9,6 +9,8 @@ interface UseNoteEditorSessionOptions {
   allTags: Tag[];
   noteCommands: NoteCommands;
   onClose: () => void;
+  /** Tells the host about unsaved work, so a refresh cannot close the editor under it. */
+  onDraftChange: (unsaved: boolean) => void;
 }
 
 interface NoteEditorSessionState {
@@ -87,6 +89,7 @@ export function useNoteEditorSession({
   allTags,
   noteCommands,
   onClose,
+  onDraftChange,
 }: UseNoteEditorSessionOptions) {
   const [state, baseDispatch] = useReducer(noteEditorSessionReducer, note, initialState);
   const stateRef = useRef(state);
@@ -95,12 +98,14 @@ export function useNoteEditorSession({
   const [conflict, setConflict] = useState<RevisionConflict | null>(null);
   const [saveError, setSaveError] = useState(false);
   const writing = useRef<Promise<boolean> | null>(null);
+  const copying = useRef(false);
   const tagInputRef = useRef<HTMLInputElement>(null);
   const tagBlurTimeoutRef = useRef<number | null>(null);
 
   const dispatch = (action: NoteEditorSessionAction) => {
     stateRef.current = noteEditorSessionReducer(stateRef.current, action);
     baseDispatch(action);
+    if (action.type !== 'showSuggestions' && action.type !== 'clearProspectiveTags') onDraftChange(true);
   };
 
   const existingTagNames = () => new Set(note.tags.map((tag) => tag.name));
@@ -140,11 +145,19 @@ export function useNoteEditorSession({
   };
 
   const commitNonEmptyTextChanges = async (): Promise<boolean> => {
-    if (writing.current !== null && !await writing.current) return false;
+    // Several callers can wait on one save, so check again after waking up.
+    while (writing.current !== null) {
+      if (!await writing.current) return false;
+    }
     const current = stateRef.current;
     const body = current.body.trimEnd();
     const original = baseline.current;
-    if (body.trim() === '' || (current.title === original.title && body === original.body)) return true;
+    if (body.trim() === '') return true;
+    // Trimming alone is not an edit, so opening a note never rewrites it.
+    if (current.title === original.title && (current.body === original.body || body === original.body)) {
+      if (prospectiveTagNames().length === 0) onDraftChange(false);
+      return true;
+    }
     const save = async () => {
       try {
         baseline.current = await noteCommands.update({
@@ -152,6 +165,10 @@ export function useNoteEditorSession({
         });
         setSaveError(false);
         setConflict(null);
+        const latest = stateRef.current;
+        if (latest.title === current.title && latest.body === current.body && prospectiveTagNames().length === 0) {
+          onDraftChange(false);
+        }
         return true;
       } catch (error) {
         if (error instanceof RevisionConflict) setConflict(error);
@@ -171,13 +188,28 @@ export function useNoteEditorSession({
     return true;
   };
 
+  // Report a failure in the editor instead of leaving a button that did nothing.
+  const attempt = async (action: () => Promise<void>) => {
+    setSaveError(false);
+    try {
+      await action();
+    } catch {
+      setSaveError(true);
+    }
+  };
+
   const saveCopy = async () => {
+    if (copying.current) return;
+    copying.current = true;
     const current = stateRef.current;
     try {
       await noteCommands.copy({ title: current.title, body: current.body,
         initialTagNames: [...note.tags.map(tag => tag.name), ...prospectiveTagNames()] });
       onClose();
-    } catch { setSaveError(true); }
+    } catch {
+      setSaveError(true);
+      copying.current = false;
+    }
   };
 
   const commit = async (): Promise<boolean> => {
@@ -190,12 +222,11 @@ export function useNoteEditorSession({
     return commitNonEmpty({ includeTags: true });
   };
 
-  const close = async () => {
-    if (!await commit()) return;
-    onClose();
-  };
+  const close = () => attempt(async () => {
+    if (await commit()) onClose();
+  });
 
-  const archiveAndClose = async () => {
+  const archiveAndClose = () => attempt(async () => {
     clearTagBlurTimeout();
     if (!note.trashed && stateRef.current.body.trim() === '') {
       const result = await noteCommands.delete(note.id);
@@ -206,23 +237,26 @@ export function useNoteEditorSession({
     if (!await commitNonEmpty({ includeTags: true })) return;
     await noteCommands.archiveOrRestore(note.id);
     onClose();
-  };
+  });
 
-  const deleteAndClose = async () => {
+  const deleteAndClose = () => attempt(async () => {
+    clearTagBlurTimeout();
+    // Undo and Trash should bring back the latest text, as archiving does.
+    if (!note.trashed && !await commitNonEmpty({ includeTags: true })) return;
     const result = await noteCommands.delete(note.id);
     if (result === false) return;
     onClose();
-  };
+  });
 
-  const pin = async () => {
+  const pin = () => attempt(async () => {
     if (!await commitNonEmpty({ includeTags: false })) return;
     await noteCommands.togglePin(note.id);
-  };
+  });
 
-  const removeExistingTag = async (tagName: string) => {
+  const removeExistingTag = (tagName: string) => attempt(async () => {
     if (!await commitNonEmptyTextChanges()) return;
     await noteCommands.removeTag(note.id, tagName);
-  };
+  });
 
   const handleTagInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     dispatch({ type: 'setTagInput', tagInput: e.target.value });

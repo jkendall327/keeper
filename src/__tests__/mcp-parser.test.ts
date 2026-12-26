@@ -1,39 +1,20 @@
 import { describe, it, expect } from 'vitest';
+import * as fc from 'fast-check';
 import { parseMCPResponse } from '../llm/mcp-parser.ts';
 
 describe('MCP parser', () => {
-  it('extracts a single tool call', () => {
-    const response = `Let me search for that.
-
-\`\`\`tool_call
-{"name": "search_notes", "args": {"query": "shopping"}}
-\`\`\``;
-    const result = parseMCPResponse(response);
-    expect(result.toolCalls).toHaveLength(1);
-    expect(result.toolCalls[0]?.name).toBe('search_notes');
-    const args = result.toolCalls[0]?.args as Record<string, string>;
-    expect(args['query']).toBe('shopping');
-    expect(result.text).toBe('Let me search for that.');
-  });
-
-  it('extracts multiple tool calls', () => {
-    const response = `I'll do both.
-
-\`\`\`tool_call
-{"name": "list_notes", "args": {}}
-\`\`\`
-
-And also:
-
-\`\`\`tool_call
-{"name": "list_tags", "args": {}}
-\`\`\``;
-    const result = parseMCPResponse(response);
-    expect(result.toolCalls).toHaveLength(2);
-    expect(result.toolCalls[0]?.name).toBe('list_notes');
-    expect(result.toolCalls[1]?.name).toBe('list_tags');
-    expect(result.text).toContain("I'll do both.");
-    expect(result.text).toContain('And also:');
+  it('recovers every call and the text around it, even when notes contain code fences', () => {
+    const body = fc.array(fc.oneof(
+      fc.string(), fc.constantFrom('```', '```js\nlet a = 1;\n```', '```tool_call\n', '"', '\\', '$&', '\n'),
+    ), { minLength: 1 }).map(parts => `a${parts.join('')}`);
+    const prose = fc.constantFrom('', 'First.', 'Then this:');
+    fc.assert(fc.property(fc.array(fc.tuple(prose, body), { minLength: 1, maxLength: 4 }), (calls) => {
+      const response = calls.map(([text, note]) =>
+        `${text}\n\`\`\`tool_call\n${JSON.stringify({ name: 'create_note', args: { body: note } })}\n\`\`\``).join('\n');
+      const result = parseMCPResponse(response);
+      expect(result.toolCalls).toEqual(calls.map(([, note]) => ({ name: 'create_note', args: { body: note } })));
+      expect(result.text.split(/\s+/).join(' ')).toBe(calls.map(([text]) => text).filter(text => text !== '').join(' '));
+    }));
   });
 
   it('returns empty array and full text when no tool calls', () => {

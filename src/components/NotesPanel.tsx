@@ -16,6 +16,7 @@ import styles from './NotesPanel.module.css';
 interface NotesPanelProps {
   searchInputRef: RefObject<HTMLInputElement | null>;
   groups: NoteGroups;
+  notesLoaded: boolean;
   onToggleSight: () => void;
   remindersByNoteId: ReadonlyMap<NoteId, Reminder>;
   selectedNoteIds: Set<NoteId>;
@@ -31,6 +32,7 @@ interface NotesPanelProps {
 export function NotesPanel({
   searchInputRef,
   groups,
+  notesLoaded,
   onToggleSight,
   remindersByNoteId,
   selectedNoteIds,
@@ -103,7 +105,7 @@ export function NotesPanel({
 
   const topContent = useMemo(() => (
     <>
-      {searching && (
+      {searching && notesLoaded && (
         <p className={styles.searchResultCount}>
           {displayedNotes.length === 0
             ? 'No results found'
@@ -125,7 +127,7 @@ export function NotesPanel({
         />
       )}
     </>
-  ), [displayedNotes.length, handleCreateNote, isMobile, isRemindersView, isTodoView, quickAddAutofocusEnabled, searching]);
+  ), [displayedNotes.length, handleCreateNote, isMobile, isRemindersView, isTodoView, notesLoaded, quickAddAutofocusEnabled, searching]);
 
   return (
     <>

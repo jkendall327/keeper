@@ -86,7 +86,7 @@ function KeeperContent() {
   });
 
   const isChatView = activeFilter.type === 'chat';
-  const displayedNotes = useDisplayedNotes(activeFilter, searchQuery, filters, reminderEntries);
+  const { notes: displayedNotes, loaded: notesLoaded } = useDisplayedNotes(activeFilter, searchQuery, filters, reminderEntries);
   const sight = useContext(SightContext);
   const [sightCollapsed, setSightCollapsed] = useState(false);
   const inbox = activeFilter.type === 'all' && !searching;
@@ -203,6 +203,7 @@ function KeeperContent() {
                 key={filterKey(activeFilter)}
                 searchInputRef={searchInputRef}
                 groups={groups}
+                notesLoaded={notesLoaded}
                 onToggleSight={() => { setSightCollapsed(collapsed => !collapsed); }}
                 remindersByNoteId={remindersByNoteId}
                 selectedNoteIds={selectedNoteIds}

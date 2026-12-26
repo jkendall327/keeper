@@ -81,11 +81,13 @@ export function TagApplier({
   // Close on Escape
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      onClose();
+      anchorRef?.current?.focus();
     };
     document.addEventListener('keydown', handleKey);
     return () => { document.removeEventListener('keydown', handleKey); };
-  }, [onClose]);
+  }, [onClose, anchorRef]);
 
   const appliedSet = new Set(appliedTags.map((t) => t.name));
   const indeterminateSet = new Set((indeterminateTags ?? []).map((t) => t.name));
@@ -104,7 +106,7 @@ export function TagApplier({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    e.stopPropagation();
+    if (e.key !== 'Escape') e.stopPropagation();
     if (e.key === 'Enter') {
       e.preventDefault();
       const name = inputValue.trim();

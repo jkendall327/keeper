@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, vi } from 'vitest';
-import { render, screen, within, act, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, within, act, cleanup } from '@testing-library/react';
 import { createFileBackedTestApp, createTestApp, type TestApp } from '../../server/__tests__/test-app.ts';
 import { createHttpClient } from '../db/db-client.ts';
 import type { KeeperDB } from '../db/types.ts';
@@ -13,6 +13,7 @@ let testDocumentHasFocus = true;
 
 export class TestEventSource {
   static instances: TestEventSource[] = [];
+  readyState = 1;
   private readonly listeners = new Map<string, EventListener[]>();
 
   constructor(_url: string) {
@@ -64,8 +65,12 @@ export async function renderApp(route = '/inbox', apiFetch = getTestApiFetch()) 
       </KeeperServicesProvider>,
     );
   });
-  if (route === '/new-tab') await screen.findByRole('heading', { name: 'In sight' });
-  else await screen.findByRole('complementary', { name: 'Sidebar' });
+  // Role queries compute styles for the whole page on every retry. This runs in
+  // nearly every test, so look for the element directly.
+  await waitFor(() => {
+    if (route === '/new-tab') screen.getByText('In sight');
+    else getSidebar();
+  });
 }
 
 export function getTestApiFetch(): typeof fetch {
@@ -80,7 +85,9 @@ export function getNoteCardByText(text: string | RegExp) {
 }
 
 export function getSidebar() {
-  return screen.getByRole('complementary', { name: 'Sidebar' });
+  const sidebar = document.querySelector<HTMLElement>('aside[aria-label="Sidebar"]');
+  if (sidebar === null) throw new Error('Sidebar not found');
+  return sidebar;
 }
 
 export function getSidebarTagButton(name: string) {

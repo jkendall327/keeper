@@ -1,4 +1,4 @@
-import { useReducer, useCallback, useRef } from 'react';
+import { useReducer, useCallback, useEffect, useRef } from 'react';
 import type { Message, LLMClient } from '@motioneffector/llm';
 import { parseMCPResponse } from './mcp-parser.ts';
 import {
@@ -46,10 +46,10 @@ interface ChatLoopState {
 type ChatLoopAction =
   | { type: 'replaceMessages'; messages: ChatMessage[] }
   | { type: 'commitMessages'; messages: ChatMessage[] }
+  | { type: 'updateMessages'; update: (messages: ChatMessage[]) => ChatMessage[] }
   | { type: 'startRun'; messages: ChatMessage[] }
   | { type: 'setStreamingText'; text: string }
   | { type: 'pauseForConfirmation'; messages: ChatMessage[]; pendingConfirmation: PendingConfirmation }
-  | { type: 'resolveConfirmation' }
   | { type: 'finishRun' };
 
 function chatLoopReducer(state: ChatLoopState, action: ChatLoopAction): ChatLoopState {
@@ -65,6 +65,11 @@ function chatLoopReducer(state: ChatLoopState, action: ChatLoopAction): ChatLoop
       return {
         ...state,
         messages: action.messages,
+      };
+    case 'updateMessages':
+      return {
+        ...state,
+        messages: action.update(state.messages),
       };
     case 'startRun':
       return {
@@ -84,13 +89,6 @@ function chatLoopReducer(state: ChatLoopState, action: ChatLoopAction): ChatLoop
         status: 'awaitingConfirmation',
         streamingText: '',
         pendingConfirmation: action.pendingConfirmation,
-      };
-    case 'resolveConfirmation':
-      return {
-        ...state,
-        status: 'streaming',
-        streamingText: '',
-        pendingConfirmation: null,
       };
     case 'finishRun':
       return {
@@ -205,8 +203,8 @@ export function useChatLoop({ client, keeper, onMutation, initialMessages = [], 
     }
   }, [client]);
 
-  const completeFromMessages = useCallback(async (startingMessages: ChatMessage[]) => {
-    if (state.status !== 'idle') return;
+  /** Run the model from these messages, after an optional step the user just approved. */
+  const run = useCallback(async (startingMessages: ChatMessage[], firstStep?: () => Promise<ChatMessage>) => {
     const runId = runIdRef.current + 1;
     runIdRef.current = runId;
     dispatch({ type: 'startRun', messages: startingMessages });
@@ -220,6 +218,13 @@ export function useChatLoop({ client, keeper, onMutation, initialMessages = [], 
     const acc = { text: '' };
 
     try {
+      if (firstStep !== undefined) {
+        const result = await firstStep();
+        if (runId !== runIdRef.current) return;
+        iterMessages = [...iterMessages, result];
+        commitMessages(iterMessages);
+      }
+
       // Fetch context for the system prompt once per send
       const [recentNotes, allTags] = await Promise.all([keeper.notes.list(), keeper.tags.list()]);
       if (runId !== runIdRef.current) return;
@@ -286,7 +291,7 @@ export function useChatLoop({ client, keeper, onMutation, initialMessages = [], 
 
           const toolMsg = toolResultMessage(result);
           iterMessages = [...iterMessages, toolMsg];
-          onMutation();
+          if (TOOL_METADATA[call.name].mutates) onMutation();
         }
         if (needsConfirmStop) return;
 
@@ -329,7 +334,11 @@ export function useChatLoop({ client, keeper, onMutation, initialMessages = [], 
         }
       }
     }
-  }, [state.status, onMessagesChange, streamOnce, keeper, onMutation, commitMessages]);
+  }, [onMessagesChange, streamOnce, keeper, onMutation, commitMessages]);
+
+  const completeFromMessages = useCallback(async (startingMessages: ChatMessage[]) => {
+    if (state.status === 'idle') await run(startingMessages);
+  }, [run, state.status]);
 
   const send = useCallback(async (userInput: string) => {
     const newUserMsg: ChatMessage = { role: 'user', content: userInput };
@@ -352,91 +361,35 @@ export function useChatLoop({ client, keeper, onMutation, initialMessages = [], 
 
   const confirmDelete = useCallback(async (confirmed: boolean) => {
     if (state.pendingConfirmation === null) return;
-    const pendingConfirmation = state.pendingConfirmation;
-    const runId = runIdRef.current + 1;
-    runIdRef.current = runId;
-    dispatch({ type: 'resolveConfirmation' });
-
-    try {
-      let toolMsg: ChatMessage;
-
+    const { args } = state.pendingConfirmation;
+    await run(state.messages, async () => {
       if (!confirmed) {
-        toolMsg = {
-          role: 'tool',
-          content: 'Delete cancelled by user.',
-          toolResult: { name: pendingConfirmation.toolResult.name, result: 'Delete cancelled by user.', needsConfirmation: false },
-        };
-      } else {
-        const result = await executeConfirmedDelete(keeper, pendingConfirmation.args);
-        toolMsg = toolResultMessage(result);
-        onMutation();
+        return toolResultMessage({ name: 'delete_note', result: 'Delete cancelled by user.', needsConfirmation: false });
       }
-      if (runId !== runIdRef.current) return;
+      const result = await executeConfirmedDelete(keeper, args);
+      onMutation();
+      return toolResultMessage(result);
+    });
+  }, [state.pendingConfirmation, state.messages, keeper, onMutation, run]);
 
-      // Build the updated message list with the confirmation result
-      const updatedMessages: ChatMessage[] = [...state.messages, toolMsg];
-      commitMessages(updatedMessages);
-
-      // Send the confirmation result back to the LLM for a follow-up response
-      const [recentNotes, allTags] = await Promise.all([keeper.notes.list(), keeper.tags.list()]);
-      if (runId !== runIdRef.current) return;
-      const llmMessages = buildLLMMessages(updatedMessages, recentNotes, allTags);
-      const controller = new AbortController();
-      abortRef.current = controller;
-
-      const acc = { text: '' };
-      await streamOnce(llmMessages, controller.signal, acc, runId);
-      if (runId !== runIdRef.current) return;
-
-      if (acc.text !== '') {
-        const { text } = parseMCPResponse(acc.text);
-        const nextMessages = appendAssistantIfNonEmpty(updatedMessages, text);
-        if (nextMessages !== updatedMessages) {
-          commitMessages(nextMessages);
-        }
-      }
-    } catch (err: unknown) {
-      if (runId !== runIdRef.current) return;
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        dispatch({ type: 'setStreamingText', text: '' });
-      } else {
-        dispatch({ type: 'setStreamingText', text: '' });
-        const errorMsg = err instanceof Error ? err.message : 'An unknown error occurred';
-        const assistantMsg: ChatMessage = { role: 'assistant', content: `Error: ${errorMsg}` };
-        commitMessages([...state.messages, assistantMsg]);
-      }
-    } finally {
-      if (runId === runIdRef.current) {
-        dispatch({ type: 'finishRun' });
-        abortRef.current = null;
-      }
-    }
-  }, [state.pendingConfirmation, state.messages, keeper, onMutation, commitMessages, streamOnce]);
-
-  const clear = useCallback(() => {
+  const stop = useCallback(() => {
     runIdRef.current++;
-    dispatch({ type: 'replaceMessages', messages: [] });
-    if (abortRef.current !== null) {
-      abortRef.current.abort();
-      abortRef.current = null;
-    }
+    abortRef.current?.abort();
+    abortRef.current = null;
   }, []);
 
   const loadMessages = useCallback((nextMessages: ChatMessage[]) => {
-    runIdRef.current++;
+    stop();
     dispatch({ type: 'replaceMessages', messages: nextMessages });
-    if (abortRef.current !== null) {
-      abortRef.current.abort();
-      abortRef.current = null;
-    }
+  }, [stop]);
+
+  /** Change what is shown without interrupting a run or a pending confirmation. */
+  const updateMessages = useCallback((update: (messages: ChatMessage[]) => ChatMessage[]) => {
+    dispatch({ type: 'updateMessages', update });
   }, []);
 
-  const cancel = useCallback(() => {
-    if (abortRef.current !== null) {
-      abortRef.current.abort();
-      abortRef.current = null;
-    }
-  }, []);
+  // Nobody can see or stop a run once the chat closes, and it may be changing notes.
+  useEffect(() => stop, [stop]);
 
   return {
     messages: state.messages,
@@ -447,8 +400,7 @@ export function useChatLoop({ client, keeper, onMutation, initialMessages = [], 
     replaceUserMessageAndRetry,
     regenerateAssistantMessage,
     confirmDelete,
-    clear,
     loadMessages,
-    cancel,
+    updateMessages,
   };
 }

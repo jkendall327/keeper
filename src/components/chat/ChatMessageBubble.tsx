@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { clsx } from 'clsx';
+import { useTransientState } from '../../hooks/useTransientState.ts';
 import type { ChatMessage } from '../../llm/useChatLoop.ts';
 import { ChatNoteLinks } from '../ChatNoteLinks.tsx';
 import { Icon } from '../Icon.tsx';
@@ -30,7 +31,7 @@ export function ChatMessageBubble({
   onSaveEdit,
   onRegenerate,
 }: ChatMessageBubbleProps) {
-  const [copied, setCopied] = useState(false);
+  const [copied, showCopied] = useTransientState(false, 1200);
   const [editText, setEditText] = useState(msg.content);
   const html = msg.role === 'assistant' ? renderMarkdownSafe(msg.content) : null;
 
@@ -61,8 +62,7 @@ export function ChatMessageBubble({
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(msg.content);
-      setCopied(true);
-      window.setTimeout(() => { setCopied(false); }, 1200);
+      showCopied(true);
     } catch (err) {
       console.error('Failed to copy chat message:', err);
     }

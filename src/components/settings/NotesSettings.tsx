@@ -6,6 +6,7 @@ import {
   MIN_POPULAR_TAG_SUGGESTION_LIMIT,
   normalizePopularTagSuggestionLimit,
 } from '../../db/types.ts';
+import { useTransientState } from '../../hooks/useTransientState.ts';
 import { useUpdateAppSettings } from '../../hooks/useKeeperQuery.ts';
 import { normalizeExtensionTitleMaxLength } from '../../utils/extension-title.ts';
 import styles from '../SettingsModal.module.css';
@@ -37,10 +38,10 @@ export function NotesSettings({
 }: NotesSettingsProps) {
   const updateAppSettings = useUpdateAppSettings();
   const [extensionTitleMaxLength, setExtensionTitleMaxLength] = useState(String(savedExtensionTitleMaxLength));
-  const [extensionTitleSaved, setExtensionTitleSaved] = useState(false);
+  const [extensionTitleSaved, showExtensionTitleSaved] = useTransientState(false, 1500);
   const [extensionTitleError, setExtensionTitleError] = useState('');
   const [popularTagLimitDraft, setPopularTagLimitDraft] = useState(String(popularTagSuggestionLimit));
-  const [popularTagLimitSaved, setPopularTagLimitSaved] = useState(false);
+  const [popularTagLimitSaved, showPopularTagLimitSaved] = useTransientState(false, 1500);
   const [popularTagLimitError, setPopularTagLimitError] = useState('');
   const [settingsError, setSettingsError] = useState('');
 
@@ -68,8 +69,7 @@ export function NotesSettings({
       const normalized = normalizeExtensionTitleMaxLength(Number(extensionTitleMaxLength));
       const settings = await updateAppSettings({ extensionTitleMaxLength: normalized });
       setExtensionTitleMaxLength(String(settings.extensionTitleMaxLength));
-      setExtensionTitleSaved(true);
-      setTimeout(() => { setExtensionTitleSaved(false); }, 1500);
+      showExtensionTitleSaved(true);
     } catch (error) {
       setExtensionTitleError(error instanceof Error ? error.message : 'Unable to save setting');
     }
@@ -81,8 +81,7 @@ export function NotesSettings({
       const normalized = normalizePopularTagSuggestionLimit(Number(popularTagLimitDraft));
       const settings = await updateAppSettings({ popularTagSuggestionLimit: normalized });
       setPopularTagLimitDraft(String(settings.popularTagSuggestionLimit));
-      setPopularTagLimitSaved(true);
-      setTimeout(() => { setPopularTagLimitSaved(false); }, 1500);
+      showPopularTagLimitSaved(true);
     } catch (error) {
       setPopularTagLimitError(error instanceof Error ? error.message : 'Unable to save setting');
     }
@@ -190,7 +189,7 @@ export function NotesSettings({
           value={popularTagLimitDraft}
           onChange={(e) => {
             setPopularTagLimitDraft(e.target.value);
-            setPopularTagLimitSaved(false);
+            showPopularTagLimitSaved(false);
             setPopularTagLimitError('');
           }}
           onKeyDown={(e) => {
@@ -222,7 +221,7 @@ export function NotesSettings({
           value={extensionTitleMaxLength}
           onChange={(e) => {
             setExtensionTitleMaxLength(e.target.value);
-            setExtensionTitleSaved(false);
+            showExtensionTitleSaved(false);
             setExtensionTitleError('');
           }}
           onKeyDown={(e) => {

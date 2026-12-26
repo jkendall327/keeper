@@ -12,18 +12,6 @@ export function defaultReminderDateTimeInput(now = Date.now()): string {
   return toLocalDateTimeInput(date.getTime());
 }
 
-export function parseLocalDateTimeInput(value: string): number | null {
-  const match = LOCAL_DATE_TIME_PATTERN.exec(value);
-  if (match === null) return null;
-  const [year, month, day, hour, minute] = match.slice(1).map(Number);
-  if (
-    year === undefined || month === undefined || day === undefined ||
-    hour === undefined || minute === undefined
-  ) return null;
-  const date = new Date(year, month - 1, day, hour, minute, 0, 0);
-  return toLocalDateTimeInput(date.getTime()) === value ? date.getTime() : null;
-}
-
 export function parseZonedLocalDateTimeInput(
   value: string,
   timeZone: string,

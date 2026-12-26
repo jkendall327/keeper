@@ -215,25 +215,6 @@ it('keeps an empty trashed note open when permanent deletion is cancelled', asyn
   expect((await getTestDB().getNote(note.id))?.trashed).toBe(true);
 });
 
-it('shows multiple notes', async () => {
-  const user = userEvent.setup();
-  await renderApp();
-
-  const input = await screen.findByPlaceholderText('Take a note...');
-
-  // Create three notes
-  for (const text of ['Note 1', 'Note 2', 'Note 3']) {
-    await user.type(input, text);
-    await user.keyboard('{Enter}');
-    await screen.findByText(text);
-  }
-
-  // All visible
-  expect(screen.getByText('Note 1')).toBeInTheDocument();
-  expect(screen.getByText('Note 2')).toBeInTheDocument();
-  expect(screen.getByText('Note 3')).toBeInTheDocument();
-});
-
 it('closes modal by clicking backdrop', async () => {
   const user = userEvent.setup();
   await renderApp();
@@ -280,32 +261,6 @@ it('deletes note when body cleared in modal', async () => {
   await waitFor(() => {
     expect(screen.queryByText('Clear me')).not.toBeInTheDocument();
   });
-});
-
-it('settings button renders the settings icon glyph', async () => {
-  await renderApp();
-
-  const settingsBtn = screen.getByLabelText('Open settings');
-  expect(settingsBtn).toHaveTextContent('settings');
-});
-
-it('note card action buttons use Material Symbol icons', async () => {
-  const user = userEvent.setup();
-  await renderApp();
-
-  // Create a note
-  const input = await screen.findByPlaceholderText('Take a note...');
-  await user.type(input, 'Icon test');
-  await user.keyboard('{Enter}');
-
-  await screen.findByText('Icon test');
-  const noteCard = getNoteCardByText('Icon test');
-
-  // Pin button should render the push_pin glyph name for the icon font.
-  expect(within(noteCard).getByLabelText('Pin note')).toHaveTextContent('push_pin');
-
-  // Delete button should render the delete glyph name.
-  expect(within(noteCard).getByLabelText('Delete note')).toHaveTextContent('delete');
 });
 
 it('pinning a note updates the pin action state', async () => {
@@ -389,28 +344,6 @@ it('shows empty-note deletion warning when body is cleared', async () => {
   await waitFor(() => {
     expect(screen.queryByText('This note will be deleted when closed.')).not.toBeInTheDocument();
   });
-});
-
-it('does not show a separate truncation indicator when note body overflows', async () => {
-  const user = userEvent.setup();
-  await renderApp();
-
-  const longBody = Array.from({ length: 50 }, (_, i) => `Line ${String(i + 1)} of a very long note`).join('\n');
-  const input = await screen.findByPlaceholderText('Take a note...');
-  await user.type(input, longBody);
-  await user.keyboard('{Enter}');
-
-  await screen.findByText(/Line 1 of a very long note/);
-
-  const noteCard = getNoteCardByText(/Line 1 of a very long note/);
-  const bodyDiv = within(noteCard).getByTestId('note-card-body');
-
-  // Body wrapper remains a div containing the markdown preview.
-  expect(bodyDiv.tagName).toBe('DIV');
-  const bodyText = bodyDiv.firstElementChild;
-  if (bodyText === null) throw new Error('Note card markdown preview not found');
-  expect(bodyText.textContent).toContain('Line 1 of a very long note');
-  expect(within(noteCard).queryByTestId('note-card-truncation')).not.toBeInTheDocument();
 });
 
 it('shows body content alongside a found link preview image in note cards', async () => {

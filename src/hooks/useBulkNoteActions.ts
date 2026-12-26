@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import type { NoteId, NoteWithTags, Tag } from '../db/types.ts';
+import { useTransientState } from './useTransientState.ts';
 
 interface UseBulkNoteActionsOptions {
   archiveNotes: (ids: NoteId[]) => Promise<void>;
@@ -43,7 +44,7 @@ export function useBulkNoteActions({
   trashNotes,
 }: UseBulkNoteActionsOptions) {
   const [selection, setSelectedNoteIds] = useState<Set<NoteId>>(new Set());
-  const [cleanupStatus, setCleanupStatus] = useState('');
+  const [cleanupStatus, showCleanupStatus] = useTransientState('', 3500);
 
   const selectedNotes = displayedNotes.filter((note) => selection.has(note.id));
   const selectedNoteIds = selectedNotes.length === selection.size
@@ -118,8 +119,7 @@ export function useBulkNoteActions({
       statusParts.push(`${String(matchedNoteCount)} matched`);
     }
     statusParts.push(`${String(archivedNoteCount)} archived`);
-    setCleanupStatus(statusParts.join(', '));
-    window.setTimeout(() => { setCleanupStatus(''); }, 3500);
+    showCleanupStatus(statusParts.join(', '));
   };
 
   let bulkAppliedTags: Tag[] = [];

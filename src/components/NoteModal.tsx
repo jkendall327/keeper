@@ -20,7 +20,8 @@ interface NoteModalProps {
   showLinkPreviews: boolean;
   isTrashView?: boolean;
   onClose: () => void;
-  onRetainSelection?: (pending: boolean) => void;
+  /** Keeps the note open while it holds a draft, even if it leaves the list. */
+  onRetainSelection?: (retain: boolean) => void;
   navigation?: {
     position: number;
     total: number;
@@ -52,15 +53,19 @@ function NoteModalSession({
   const { data: currentReminder = null } = useReminder(note.id, reminder ?? null);
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const navigatingRef = useRef(false);
   const editor = useNoteEditorSession({
     note,
     allTags,
     noteCommands,
     onClose,
+    onDraftChange: (unsaved) => {
+      // Navigation holds the note until the next one is selected.
+      if (!navigatingRef.current) onRetainSelection?.(unsaved);
+    },
   });
 
   useImperativeHandle(sessionRef, () => ({ close: editor.close }));
-  const navigatingRef = useRef(false);
   const [navigating, setNavigating] = useState(false);
   const [navigationError, setNavigationError] = useState('');
   const navigate = async (changeNote: (() => void) | undefined) => {
@@ -70,8 +75,10 @@ function NoteModalSession({
     onRetainSelection?.(true);
     setNavigationError('');
     try {
-      if (await editor.commit()) changeNote();
-      onRetainSelection?.(false);
+      if (await editor.commit()) {
+        changeNote();
+        onRetainSelection?.(false);
+      }
     } catch {
       setNavigationError('Unable to save this note. Please try again.');
     } finally {
@@ -164,7 +171,7 @@ function NoteModalSession({
             </div>
           )}
           {navigationError !== '' && <p className={styles.navigationError} role="alert">{navigationError}</p>}
-          <div inert={navigating}>
+          <div className={styles.editorBody} inert={navigating}>
             <NoteModalEditor
               body={editor.body}
               note={note}

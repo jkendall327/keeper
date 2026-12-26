@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  hashKey,
   queryOptions,
   replaceEqualDeep,
   useMutation,
@@ -34,6 +35,9 @@ export { keeperKeys } from './keeper-keys.ts';
 
 // randomUUID is unavailable on plain HTTP. The stream only needs a unique tab ID.
 const eventSourceId = crypto.getRandomValues(new Uint32Array(4)).join('-');
+
+const CLOSED_EVENT_SOURCE = 2;
+const REOPEN_EVENTS_MS = 5000;
 
 const EMPTY_NOTES: NoteWithTags[] = [];
 
@@ -129,6 +133,11 @@ export function useTags() {
   return useSuspenseQuery(tagsOptions(client));
 }
 
+function isTextSearch(key: readonly unknown[], filters: SearchFilters | undefined) {
+  if (filters === undefined) return key[1] === 'search';
+  return key[1] === 'filtered' && key[2] !== '' && hashKey([key[3]]) === hashKey([filters]);
+}
+
 export function useDisplayedNotes(
   activeFilter: FilterType,
   searchQuery: string,
@@ -153,18 +162,23 @@ export function useDisplayedNotes(
       ? client.views.duplicates({ signal })
       : client.search.notes(trimmedSearchQuery, { ...filters, signal }),
     enabled: local ? filters.duplicates === true : searching && activeFilter.type !== 'chat',
+    // Keep the last text results while the next query loads. A different set of
+    // filters is a different collection, so never show that under the new one.
+    placeholderData: (previous, previousQuery) => !local && trimmedSearchQuery !== '' &&
+      previousQuery !== undefined && isTextSearch(previousQuery.queryKey, filtered ? filters : undefined) ? previous : undefined,
     structuralSharing: shareNotesById,
   });
 
   if (local) {
     const notes = activeFilter.type === 'reminders' ? reminderEntries.map(entry => entry.note) : listQuery.data;
     const matches = filterLocalNotes(notes, trimmedSearchQuery, filters);
-    if (filters.duplicates !== true) return matches;
+    if (filters.duplicates !== true) return { notes: matches, loaded: true };
     const duplicateIds = new Set(viewQuery.data?.map(note => note.id));
-    return matches.filter(note => duplicateIds.has(note.id));
+    return { notes: matches.filter(note => duplicateIds.has(note.id)), loaded: viewQuery.data !== undefined };
   }
-  if (activeFilter.type === 'chat') return EMPTY_NOTES;
-  return searching ? viewQuery.data ?? EMPTY_NOTES : listQuery.data;
+  if (activeFilter.type === 'chat') return { notes: EMPTY_NOTES, loaded: true };
+  if (!searching) return { notes: listQuery.data, loaded: true };
+  return { notes: viewQuery.data ?? EMPTY_NOTES, loaded: viewQuery.data !== undefined };
 }
 
 export function useReminders() {
@@ -262,26 +276,41 @@ export function useExtensionEvents() {
       void queryClient.invalidateQueries({ queryKey: keeperKeys.reminders });
     };
 
-    const events = new EventSource(`/api/events?sourceId=${eventSourceId}`);
     // A phone can miss updates while suspended, even within the query stale time.
     let disconnected = false;
-    events.addEventListener('error', () => { disconnected = true; });
-    events.addEventListener('open', () => {
-      if (disconnected) invalidateExternalData();
-      else invalidateReminders();
-      disconnected = false;
-    });
-    events.addEventListener('refresh', invalidateExternalData);
-    events.addEventListener('sight-changed', () => {
-      void queryClient.invalidateQueries({ queryKey: keeperKeys.sight });
-    });
-    events.addEventListener('reminders-due', invalidateReminders);
-    events.addEventListener('reminders-changed', invalidateReminders);
-    events.addEventListener('extension-note-created', () => {
-      setExtensionNoteCreatedCount((count) => count + 1);
-      invalidateExternalData();
-    });
-    return () => { events.close(); };
+    let reopenTimer: number | undefined;
+    const connect = () => {
+      const events = new EventSource(`/api/events?sourceId=${eventSourceId}`);
+      events.addEventListener('error', () => {
+        disconnected = true;
+        // Browsers retry dropped connections, but give up for good after an HTTP
+        // error such as a proxy's 502 while Keeper restarts.
+        if (events.readyState === CLOSED_EVENT_SOURCE) {
+          reopenTimer = window.setTimeout(() => { current = connect(); }, REOPEN_EVENTS_MS);
+        }
+      });
+      events.addEventListener('open', () => {
+        if (disconnected) invalidateExternalData();
+        else invalidateReminders();
+        disconnected = false;
+      });
+      events.addEventListener('refresh', invalidateExternalData);
+      events.addEventListener('sight-changed', () => {
+        void queryClient.invalidateQueries({ queryKey: keeperKeys.sight });
+      });
+      events.addEventListener('reminders-due', invalidateReminders);
+      events.addEventListener('reminders-changed', invalidateReminders);
+      events.addEventListener('extension-note-created', () => {
+        setExtensionNoteCreatedCount((count) => count + 1);
+        invalidateExternalData();
+      });
+      return events;
+    };
+    let current = connect();
+    return () => {
+      window.clearTimeout(reopenTimer);
+      current.close();
+    };
   }, [queryClient]);
 
   return extensionNoteCreatedCount;

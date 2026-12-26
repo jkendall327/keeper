@@ -187,7 +187,6 @@
 
   .bodyInput {
     max-height: none;
-    flex: 1;
   }
 
   .closeButton {
@@ -236,3 +235,29 @@
 }
 .conflict pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .conflict button { margin: 6px 8px 0 0; padding: 6px; }
+
+@media (min-width: 769px) {
+  /* A long body scrolls by itself. When something follows it, such as an image
+     preview, the whole column scrolls so that is still reachable. */
+  .editor {
+    box-sizing: border-box;
+    max-height: min(88vh, 720px);
+    overflow-y: auto;
+  }
+
+  .editor > * { flex-shrink: 0; }
+
+  .editorBody {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .editorBody > * { flex-shrink: 0; }
+
+  .editorBody:has(> .bodyInput:last-child) {
+    min-height: 100px;
+    flex-shrink: 1;
+  }
+
+  .editorBody > .bodyInput:last-child { flex-shrink: 1; }
+}

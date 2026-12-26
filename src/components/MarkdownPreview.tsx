@@ -10,7 +10,8 @@ interface MarkdownPreviewProps {
   requireImage?: boolean;
   searchQuery?: string;
   substringSearch?: boolean;
-  onCheckboxToggle?: (newContent: string) => void;
+  /** Resolve to false if the change was not saved, to restore the checkbox. */
+  onCheckboxToggle?: (newContent: string, markerIndex: number) => Promise<boolean> | undefined;
   className?: string;
 }
 
@@ -133,7 +134,7 @@ export function MarkdownPreview({
     // for every checklist in a large note grid when the view opens.
     let markers: TaskCheckboxMarker[] | undefined;
 
-    const handleCheckboxClick = (index: number) => {
+    const handleCheckboxClick = (checkbox: HTMLInputElement, index: number) => {
       markers ??= taskCheckboxMarkers(content);
       const targetMatch = markers[index] ?? null;
 
@@ -143,7 +144,9 @@ export function MarkdownPreview({
           content.slice(0, targetMatch.index) +
           (targetMatch.checked ? '[ ]' : '[x]') +
           content.slice(targetMatch.index + 3);
-        onCheckboxToggle(newContent);
+        void onCheckboxToggle(newContent, targetMatch.index)?.then(saved => {
+          if (!saved) checkbox.checked = targetMatch.checked;
+        });
       }
     };
 
@@ -153,7 +156,7 @@ export function MarkdownPreview({
       checkbox.removeAttribute('disabled');
       const handler = (event: Event) => {
         event.stopPropagation();
-        handleCheckboxClick(index);
+        handleCheckboxClick(checkbox, index);
       };
       checkbox.addEventListener('click', handler);
       handlers.push(() => {

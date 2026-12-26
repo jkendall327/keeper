@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { NoteId, Reminder } from '../../db/types.ts';
 import { useReminderMutations } from '../../hooks/useKeeperQuery.ts';
 import {
@@ -18,7 +18,6 @@ interface ReminderEditorProps {
 
 export function ReminderEditor({ noteId, reminder }: ReminderEditorProps) {
   const { setReminder, deleteReminder } = useReminderMutations();
-  const editButtonRef = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const [localDateTime, setLocalDateTime] = useState(() => (
     reminder === null
@@ -32,6 +31,15 @@ export function ReminderEditor({ noteId, reminder }: ReminderEditorProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const minimumDateTime = formatZonedLocalDateTimeInput(minimumInstant, editingTimeZone);
+
+  // The form and the buttons that open it replace each other, dropping focus.
+  // Keep this callback stable so it only runs when a button appears.
+  const refocus = useRef(false);
+  const openButtonRef = useCallback((button: HTMLButtonElement | null) => {
+    if (button === null || !refocus.current) return;
+    refocus.current = false;
+    button.focus();
+  }, []);
 
   const handleSave = async () => {
     const dueAtUtcMs = parseZonedLocalDateTimeInput(
@@ -57,8 +65,8 @@ export function ReminderEditor({ noteId, reminder }: ReminderEditorProps) {
         scheduledTimeZone: editingTimeZone,
         scheduledLocal: localDateTime,
       });
+      refocus.current = true;
       setEditing(false);
-      requestAnimationFrame(() => { editButtonRef.current?.focus(); });
     } catch {
       setError('Unable to save this reminder.');
     } finally {
@@ -70,11 +78,12 @@ export function ReminderEditor({ noteId, reminder }: ReminderEditorProps) {
     setSaving(true);
     setError('');
     try {
+      // The list can refresh, and swap the buttons, before this resolves.
+      refocus.current = true;
       await deleteReminder(noteId);
-      setLocalDateTime(defaultReminderDateTimeInput());
-      setEditingTimeZone(currentTimeZone());
       setEditing(false);
     } catch {
+      refocus.current = false;
       setError('Unable to remove this reminder.');
     } finally {
       setSaving(false);
@@ -96,7 +105,7 @@ export function ReminderEditor({ noteId, reminder }: ReminderEditorProps) {
             )}
           </div>
           <button
-            ref={editButtonRef}
+            ref={openButtonRef}
             type="button"
             className={styles.iconButton}
             aria-label="Edit reminder"
@@ -151,7 +160,7 @@ export function ReminderEditor({ noteId, reminder }: ReminderEditorProps) {
               type="button"
               className={styles.secondaryButton}
               disabled={saving}
-              onClick={() => { setEditing(false); setError(''); }}
+              onClick={() => { setEditing(false); setError(''); refocus.current = true; }}
             >
               Cancel
             </button>
@@ -159,9 +168,11 @@ export function ReminderEditor({ noteId, reminder }: ReminderEditorProps) {
         </div>
       ) : (
         <button
+          ref={openButtonRef}
           type="button"
           className={styles.addButton}
           onClick={() => {
+            setLocalDateTime(defaultReminderDateTimeInput());
             setEditingTimeZone(currentTimeZone());
             setEditing(true);
           }}

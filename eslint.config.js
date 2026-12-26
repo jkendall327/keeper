@@ -6,7 +6,15 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', '.scratch/**', '.claude/worktrees/**', 'android/**', '**/!worktrees/**', 'vitest.config.ts', 'llm/**']),
+  globalIgnores(['dist', '.scratch/**', '.claude/worktrees/**', 'android/**', '**/!worktrees/**']),
+  {
+    files: ['extension/*.js', 'public/sw.js'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      sourceType: 'script',
+      globals: { ...globals.browser, ...globals.serviceworker, chrome: 'readonly' },
+    },
+  },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

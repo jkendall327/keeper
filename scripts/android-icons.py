@@ -1,8 +1,11 @@
 """Run after subset-icons.py to package the same Apache-2.0 symbols for Android."""
 import json
+import os
 from pathlib import Path
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
+
+os.chdir(Path(__file__).resolve().parent.parent)
 
 font = TTFont("src/keeper-symbols.woff2")
 instantiateVariableFont(font, {axis.axisTag: axis.defaultValue for axis in font["fvar"].axes}, inplace=True)

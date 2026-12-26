@@ -1,9 +1,10 @@
 [Unit]
 Description=Keeper - note-taking app
-After=network.target
 
 [Service]
 Type=simple
+# A cold build can outlast the default 90 seconds on a busy machine.
+TimeoutStartSec=5min
 WorkingDirectory=%h/src/keeper
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStartPre=/usr/bin/env npm run build

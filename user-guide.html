@@ -334,12 +334,14 @@
         <section id="quick-add">
           <h2>Quick Add</h2>
           <p>
-            The Quick Add field is focused when the app opens. Type a note and press <kbd>Enter</kbd> to save it.
+            On desktop, the Quick Add field is focused when the app opens. You can turn that off in Settings.
+            Type a note and press <kbd>Enter</kbd> to save it.
             Use <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line.
           </p>
           <p>
-            If you click away from the field, Keeper saves any non-empty text automatically and returns focus to
-            the capture flow.
+            If you click away from the field, Keeper saves any non-empty text automatically. Press
+            <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>N</kbd> to return to the Inbox and start another note, if your
+            browser doesn't reserve that shortcut.
           </p>
         </section>
 
@@ -350,10 +352,12 @@
             images, links, and checklist-style content.
           </p>
           <ul>
-            <li>Use the note actions to copy, pin, archive, restore, or delete a note.</li>
-            <li>Emptying a note body and closing the editor deletes that note.</li>
+            <li>Use the note actions to copy, pin, archive, restore, or delete a note. Deleted notes go to Trash.</li>
+            <li>Use the eye to keep a note in sight on the new tab page.</li>
+            <li>Add a reminder in the note editor.</li>
+            <li>Emptying a note body and closing the editor moves that note to Trash.</li>
             <li>Pasted images are stored with the note and inserted as Markdown image references.</li>
-            <li>Markdown checkboxes can be toggled from the rendered preview.</li>
+            <li>Markdown checkboxes can be toggled from the note card.</li>
             <li>Bullet lists continue automatically when you press <kbd>Enter</kbd> after a list item.</li>
           </ul>
           <div class="callout">
@@ -371,7 +375,19 @@
           <div class="feature-grid">
             <div class="mini-card">
               <h3>Inbox</h3>
-              <p>Shows active notes, newest first. Pinned notes stay grouped above the rest.</p>
+              <p>Shows active notes, most recently updated first. Pinned notes stay grouped above the rest.</p>
+            </div>
+            <div class="mini-card">
+              <h3>TODO</h3>
+              <p>Shows open notes tagged TODO. Checking one off archives it.</p>
+            </div>
+            <div class="mini-card">
+              <h3>In sight</h3>
+              <p>Opens the new tab page, which holds up to five notes and a few open TODOs.</p>
+            </div>
+            <div class="mini-card">
+              <h3>Reminders</h3>
+              <p>Shows notes with a reminder, due ones first. Opening it marks due reminders as read.</p>
             </div>
             <div class="mini-card">
               <h3>Tag Views</h3>
@@ -386,12 +402,16 @@
               <p>Shows linked notes: anything Keeper detects as containing a URL.</p>
             </div>
             <div class="mini-card">
+              <h3>Duplicates</h3>
+              <p>Groups notes with identical bodies. <strong>Deduplicate</strong> keeps one of each and moves the rest to Trash.</p>
+            </div>
+            <div class="mini-card">
               <h3>Archive</h3>
               <p>Shows notes that have been archived out of the Inbox. You can open and restore them.</p>
             </div>
             <div class="mini-card">
               <h3>Trash</h3>
-              <p>Shows deleted notes that can be restored or deleted permanently depending on the action.</p>
+              <p>Shows deleted notes. Restore them, or delete them again to remove them permanently.</p>
             </div>
           </div>
         </section>
@@ -399,7 +419,7 @@
         <section id="search">
           <h2>Search</h2>
           <p>
-            Search looks in titles and bodies. Use the Filters icon in the search bar to narrow results
+            Search looks in titles and bodies. Press <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>/</kbd> to start. Use the Filters icon in the search bar to narrow results
             with or without text. Select a sidebar tag, Links, or Untagged to start with that filter.
           </p>
           <ul>
@@ -438,21 +458,21 @@
             <li>Use <kbd>Shift</kbd>-click to select a range between the last selected note and the clicked note.</li>
             <li>Drag across empty grid space to select multiple cards with a selection rectangle.</li>
             <li>Press <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>A</kbd> outside a text field to select all notes in the current view.
-              Press <kbd>Esc</kbd> to clear the selection.</li>
+              Press <kbd>Delete</kbd> to delete the selected notes or <kbd>Esc</kbd> to clear the selection.</li>
           </ul>
         </section>
 
         <section id="export">
           <h2>Export</h2>
           <p>
-            Export appears after selecting notes. The export dialog previews exactly what will be copied or
+            On desktop, Export appears after selecting notes. The export dialog previews exactly what will be copied or
             downloaded before you commit.
           </p>
           <ul>
             <li><strong>Text mode</strong> joins selected note bodies with either compact or spaced separators.</li>
             <li><strong>URLs mode</strong> extracts unique links from the selected notes and can sort them alphabetically.</li>
             <li>Use Copy to clipboard or Download .txt to move the output elsewhere.</li>
-            <li>After a successful copy or download, Keeper offers to permanently delete the exported notes.</li>
+            <li>After a successful copy or download, Keeper offers to move the exported notes to Trash. When exporting from Trash, it offers to delete them permanently.</li>
           </ul>
           <div class="callout">
             The delete-after-export action only appears after export succeeds, so review the preview first and then burn intentionally.
@@ -469,8 +489,8 @@
             <li>Rules are matched case-insensitively, shown as <code>/pattern/i</code>.</li>
             <li>The tag input suggests existing tags as you type.</li>
             <li>Rules can be edited or deleted from the rule list.</li>
-            <li>The top-bar autotag button runs rules against notes and reports how many matched.</li>
-            <li>Running rules from the toolbar can archive matching Inbox notes after applying their tags.</li>
+            <li>The top-bar <strong>Clean up notes</strong> button runs the rules on unarchived notes, then archives tagged notes except open TODOs. It reports how many matched and were archived.</li>
+            <li>Turn either cleanup step off in the Notes settings.</li>
           </ul>
         </section>
 
@@ -487,7 +507,7 @@
             </div>
             <div class="mini-card">
               <h3>Notes</h3>
-              <p>Control note behavior such as active-tag capture, title badge settings, and tag suggestions.</p>
+              <p>Control note behavior such as active-tag capture, In sight expiry, cleanup, title badge settings, and tag suggestions.</p>
             </div>
             <div class="mini-card">
               <h3>Link Previews</h3>
@@ -496,6 +516,10 @@
             <div class="mini-card">
               <h3>Backup &amp; Import</h3>
               <p>Download a Keeper archive with SQLite data and optional media, or restore from an archive.</p>
+            </div>
+            <div class="mini-card">
+              <h3>System</h3>
+              <p>Check the version, storage, backups, and database health.</p>
             </div>
           </div>
         </section>
@@ -521,6 +545,12 @@
             Keeper includes a browser extension for quick web capture. Extension-created notes appear in the app,
             and Keeper can show an unseen-note count in the tab title when that setting is enabled.
           </p>
+          <ul>
+            <li>Open the popup, type a note and press <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>Enter</kbd> to save. Closing the popup keeps the draft until you quit the browser.</li>
+            <li><strong>Attach</strong> adds the current page's title and URL. You can also choose tags, mark the note as a TODO, pin it or keep it in sight.</li>
+            <li><strong>Save tabs</strong> saves the current tab, the tabs to its right, or both as separate notes.</li>
+            <li>Right-click a page, link, selection or image to save it, with a tag if you like.</li>
+          </ul>
           <p>
             This makes Keeper useful as a web inbox: save links or snippets during browsing, then process them
             later from the Inbox, Links, Untagged, or tag views.

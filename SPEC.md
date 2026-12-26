@@ -37,9 +37,10 @@ A temporary holding area for:
 - `body` (required): Plain text stored as Markdown
 - `tags`: Array of tag associations
 - `created_at`, `updated_at`: Timestamps
+- `revision`: Detects edits based on an older copy
 
 **Image Support:**
-- Paste from clipboard (Clipboard API)
+- Paste, drop or choose files
 - Store files under the server data directory's `media/` folder
 - Reference via `media` table linked to notes
 
@@ -47,7 +48,7 @@ A temporary holding area for:
 
 **Default View:**
 - Chronological stream (inbox mentality)
-- Most recent notes first
+- Most recently updated notes first, below pinned notes
 
 **Sidebar:**
 - Clickable list of all tags
@@ -55,16 +56,19 @@ A temporary holding area for:
 
 **Smart Views:**
 - **"Untagged" view**: Shows notes with no tags
-  - SQL: `SELECT * FROM notes WHERE id NOT IN (SELECT note_id FROM note_tags);`
 - **"Links" view**: Shows notes containing URLs
   - Uses `has_links` boolean flag for fast filtering
 - **"Reminders" view**: Shows notes with a scheduled reminder
   - Due unread reminders appear first and add a badge to the sidebar tab
   - Opening the view acknowledges currently due reminders
+- **"TODO" view**: Shows open notes with the TODO tag. Completing one archives it
+- **"Duplicates" view**: Groups notes with identical bodies
+- **"In sight"**: Up to five notes shown on the new tab page, with optional expiry
 
 **Full-Text Search:**
-- Global search bar (⌘/Ctrl+/ keyboard shortcut)
+- Global search bar (⌘/Ctrl+/, or ⌘/Ctrl+F outside text fields and dialogs)
 - Searches both title and body fields
+- Filters by tags, links, tag count, duplicates and location
 - Uses SQLite FTS5 for performance
 
 ### 2.3 Tag Management
@@ -84,9 +88,9 @@ A temporary holding area for:
 **Storage Format:**
 - Body field stores plain text Markdown
 
-**Toggle Modes:**
-- **Edit mode**: Raw text editor
-- **Preview mode**: Rendered HTML
+**Display:**
+- Note cards show rendered Markdown
+- The note editor shows raw text, with a live preview below when the note contains images
 
 **Interactive Checkboxes:**
 - `[ ]` renders as unchecked checkbox (clickable)
@@ -96,18 +100,19 @@ A temporary holding area for:
 ### 2.5 Export System
 
 **Multi-Select:**
-- Shift-click to select multiple notes
-  - This is either clicking on notes individually or dragging the mouse to select a range.
-- "Select All Untagged" button for bulk selection
+- Ctrl/Cmd-click or use the card's selection control to toggle a note
+- Shift-click selects a range. Dragging across empty space selects with a rectangle
+- Ctrl/Cmd+A selects every note in the current view
 
 **Export Options:**
-- **Copy to clipboard**: Concatenate notes with `\n\n` separator
-- **Save as .txt file**: Download concatenated text
+- **Copy to clipboard** or **Download .txt**
+- **Text**: Concatenate note bodies, separated by `\n` or `\n\n`
+- **URLs**: Extract unique links, optionally sorted
 - Expect this feature to be expanded later, develop it with expansion in mind.
 
 **"Burn After Export" Feature:**
-- Optional toggle during export
-- Deletes selected notes ONLY after successful export
+- Offered only after the current selection has been copied or downloaded
+- Moves the notes to Trash. Exporting from Trash deletes them permanently
 - Maintains "inbox zero" workflow
 
 ### 2.6 Reminders
@@ -123,89 +128,23 @@ A temporary holding area for:
 
 ## 3. Data Model
 
-### Schema
+`src/db/schema.ts` is the source of truth. `src/db/migrations.ts` upgrades existing databases.
 
-```sql
--- Notes table
-CREATE TABLE notes (
-    id TEXT PRIMARY KEY,              -- UUID
-    title TEXT NOT NULL DEFAULT '',   -- Optional, auto-gen if blank
-    body TEXT NOT NULL DEFAULT '',    -- Markdown content
-    has_links INTEGER NOT NULL DEFAULT 0,
-    pinned INTEGER NOT NULL DEFAULT 0,
-    archived INTEGER NOT NULL DEFAULT 0,
-    trashed INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
+### Tables
+- `notes`: UUID, title, Markdown body, flags for links, pinned, archived and trashed, timestamps and a revision counter
+- `notes_fts`: FTS5 index over title and body, kept in sync by triggers
+- `tags` and `note_tags`: Unique tag names with optional icons, joined many-to-many
+- `media`: Attachment records pointing to files in `DATA_DIR/media`
+- `reminders`: At most one fixed-instant reminder per note
+- `todo_snoozes`: Open TODOs hidden from new tabs until a given time
+- `in_sight`: The notes on the new tab page and their optional expiry. Archiving or trashing a note removes it
+- `note_links`: Extracted URLs and their position in a note
+- `link_metadata` and `link_metadata_jobs`: Cached preview data and background fetch attempts
+- `auto_tag_rules` and `auto_tag_rule_tags`: URL autotagging rules
+- `mobile_captures`: Receipts that make retried Android uploads safe
+- `app_settings`: User-visible app settings
 
--- Full-text search virtual table
-CREATE VIRTUAL TABLE notes_fts USING fts5(
-    title,
-    body,
-    content='notes',
-    content_rowid='rowid'
-);
-
--- Tags (many-to-many)
-CREATE TABLE tags (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
-    icon TEXT DEFAULT NULL
-);
-
-CREATE TABLE note_tags (
-    note_id TEXT NOT NULL,
-    tag_id INTEGER NOT NULL,
-    FOREIGN KEY(note_id) REFERENCES notes(id) ON DELETE CASCADE,
-    FOREIGN KEY(tag_id) REFERENCES tags(id) ON DELETE CASCADE,
-    PRIMARY KEY (note_id, tag_id)
-);
-
--- Media/Images
-CREATE TABLE media (
-    id TEXT PRIMARY KEY,              -- UUID
-    note_id TEXT NOT NULL,
-    mime_type TEXT NOT NULL,          -- e.g., image/png
-    filename TEXT NOT NULL,           -- File in DATA_DIR/media
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    FOREIGN KEY(note_id) REFERENCES notes(id) ON DELETE CASCADE
-);
-
--- One fixed-instant reminder per note
-CREATE TABLE reminders (
-    id TEXT PRIMARY KEY,
-    note_id TEXT NOT NULL UNIQUE,
-    due_at_utc_ms INTEGER NOT NULL,
-    scheduled_time_zone TEXT NOT NULL,
-    scheduled_local TEXT NOT NULL,
-    surfaced_at_utc_ms INTEGER,
-    acknowledged_at_utc_ms INTEGER,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-    FOREIGN KEY(note_id) REFERENCES notes(id) ON DELETE CASCADE
-);
-```
-
-### Key Indexes
-- `notes.has_links`, `notes.pinned`, `notes.archived`, and `notes.trashed` for fast view filtering
-- FTS5 virtual table on title/body for full-text search
-- `media.note_id` for listing note attachments
-- `reminders.due_at_utc_ms` plus a partial unsurfaced index for scheduler wakeups
-- Foreign keys with CASCADE for clean deletion
-
-### Related Tables
-- `note_links` records extracted URLs and their position in a note
-- `link_metadata` caches fetched preview data for links
-- `link_metadata_jobs` tracks background preview fetch attempts
-- `auto_tag_rules` and `auto_tag_rule_tags` store URL autotagging rules
-- `app_settings` stores user-visible app settings
-
-### Untagged Query
-```sql
-SELECT * FROM notes
-WHERE id NOT IN (SELECT note_id FROM note_tags);
-```
+Rows that belong to a note cascade when the note is permanently deleted.
 
 ---
 
@@ -237,12 +176,13 @@ WHERE id NOT IN (SELECT note_id FROM note_tags);
 - Server-sent events notify the app when background work or extension capture should refresh client state
 
 **Image Paste Workflow:**
-1. Clipboard paste event
-2. Convert to Blob
-3. Upload to `/api/media`
-4. Server writes `DATA_DIR/media/[uuid].[ext]`
-5. Server stores reference in `media` table with `note_id`
-6. Markdown references the attachment as `media://[uuid]`, rendered through `/api/media/[uuid]`
+1. Clipboard paste event in the note editor
+2. Upload to `/api/media`
+3. Server writes `DATA_DIR/media/[uuid].[ext]`
+4. Server stores reference in `media` table with `note_id`
+5. Markdown references the attachment as `media://[uuid]`, rendered through `/api/media/[uuid]`
+
+New notes with images upload the text and files together in one multipart request to `/api/notes`.
 
 **Search:**
 - FTS5 queries for full-text search
@@ -265,35 +205,32 @@ WHERE id NOT IN (SELECT note_id FROM note_tags);
 5. Mosaic/masonry layout for note display, not a single column layout
 
 ### Tagging
-1. User clicks on note → Tag editor appears to the side next to text-edit area
+1. User clicks on note → Tag editor appears with the text-edit area, or uses the label button on a card
 2. User adds/removes tags via UI
 3. Tags saved to `note_tags` junction table
 4. Sidebar tag list updates automatically
 
 ### Full-Text Search
-1. User presses ⌘/Ctrl+/ (or clicks search bar)
+1. User presses ⌘/Ctrl+/ or ⌘/Ctrl+F (or clicks search bar)
 2. Type query
 3. SQLite FTS5 searches title + body
 4. Results filter in real-time
 
 ### Export & Burn
-1. User shift-clicks to select notes (or uses "Select All Untagged")
+1. User selects notes, for example with Ctrl/Cmd+A in the Untagged view
 2. User clicks "Export" button
-3. Modal shows options:
-   - Copy to clipboard OR save as .txt
-   - "Delete after export" checkbox
-4. If burn enabled: Notes deleted ONLY after successful export confirmation
+3. User copies the preview to the clipboard or downloads it as .txt
+4. The dialog then offers to move the exported notes to Trash
 
 ### Backup & Restore
 1. User opens settings
 2. User downloads a Keeper archive containing a SQLite snapshot and, optionally, media files
 3. User can restore an archive, replacing the current database and media directory after a pre-restore backup is created
 
-### Markdown Preview
-1. User clicks "Preview" toggle button
-2. Raw markdown → rendered HTML
-3. Checkboxes become interactive
-4. Click again to return to edit mode
+### Checklists
+1. User types `- [ ] item` in a note
+2. The card renders it as a checkbox
+3. Clicking the checkbox updates the note's Markdown
 
 ---
 

@@ -71,7 +71,7 @@ Paste an image into the new tab page, drop files on it or use the photo button. 
 
 When a copied image includes a still frame and a recognizable GIF link, Keeper uses the link so the animation plays. That depends on the original site staying available. For a local copy, drop the original GIF file onto the page. A still frame alone can't be animated.
 
-Reload the unpacked Keeper extension after updating. Right-click a page, link, selection or image and choose **Keeper → Save with tag** followed by an existing tag. This saves a normal inbox note with the tag already applied. On a linked image it saves the image URL. The submenu refreshes every five minutes and whenever you open the extension popup.
+Reload the unpacked Keeper extension after updating. Right-click a page, link, selection or image and choose **Keeper → Save with tag** followed by an existing tag. This saves a normal inbox note with the tag already applied. On a linked image it saves the image URL, or the link when the image has no web address of its own. The submenu refreshes every five minutes and whenever you open the extension popup.
 
 Open the popup and start typing. Press **Ctrl+Enter** (⌘+Enter on Mac) to save. Enter alone adds a line. **Attach** includes the current web page's title and URL, with or without a note. Closing the popup keeps the draft and its original attachment for this browser session.
 
@@ -130,6 +130,9 @@ npm run dev:vite   # Vite only (frontend)
 npm run server     # API server only
 npm run verify     # production build, lint and all tests
 ```
+
+The API server uses port 3001, the same as the service. If the service is running, use `npm run dev:vite`. The dev UI then reads and edits your real notes.
+Vite listens on every network interface so a phone can open the dev UI. Anyone on the same network can reach the notes through it while it runs.
 
 `npm run verify` generates CSS types, then runs TypeScript, Vite, ESLint and Vitest in parallel.
 It writes the production bundle to `.scratch/verify-dist` so the running service keeps serving its own assets.

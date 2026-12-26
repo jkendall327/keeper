@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { fireEvent, screen } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { getTestDB } from './app-test-utils.tsx';
 import { startExtension } from './extension-test-utils.ts';
 
@@ -10,7 +10,7 @@ const popupHtml = readFileSync('extension/popup.html', 'utf8');
 const popupBody = popupHtml.slice(popupHtml.indexOf('<body>') + '<body>'.length, popupHtml.indexOf('</body>'));
 const popupScript = readFileSync('extension/popup.js', 'utf8');
 
-async function openPopup(ext: Awaited<ReturnType<typeof startExtension>>, current = 'page') {
+function mountPopup(ext: Awaited<ReturnType<typeof startExtension>>, current = 'page') {
   document.body.innerHTML = popupBody;
   const tabs = [
     { index: 0, url: 'https://example.org/left' },
@@ -23,8 +23,13 @@ async function openPopup(ext: Awaited<ReturnType<typeof startExtension>>, curren
     document, window, URL, navigator, crypto,
     requestAnimationFrame: (callback: () => void) => { callback(); },
   });
-  await screen.findByText(/^\d\/5$/);
   return screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Quick note' });
+}
+
+async function openPopup(...args: Parameters<typeof mountPopup>) {
+  const editor = mountPopup(...args);
+  await screen.findByText(/^\d\/5$/);
+  return editor;
 }
 
 it('focuses the editor, keeps plain Enter for new lines and submits with Ctrl/Cmd+Enter', async () => {
@@ -121,4 +126,35 @@ it('counts tabs with URLs, retries the failed subset and undoes the whole batch 
   await screen.findByText('Moved to Trash');
   expect(await db.getAllNotes()).toEqual([]);
   expect(editor.value).toBe('Separate draft');
+});
+
+it('appends typing that starts before the stored draft has loaded', async () => {
+  const ext = await startExtension();
+  const editor = await openPopup(ext);
+  fireEvent.input(editor, { target: { value: 'First thought' } });
+  screen.getByText('Pin').click();
+
+  const early = mountPopup(ext);
+  fireEvent.input(early, { target: { value: ', continued' } });
+  await screen.findByText(/^\d\/5$/);
+  expect(early.value).toBe('First thought, continued');
+  expect(screen.getByText('Pin')).toHaveAttribute('aria-pressed', 'true');
+
+  expect((await openPopup(ext)).value).toBe('First thought, continued');
+});
+
+it('still answers the popup when recording an error fails', async () => {
+  const db = getTestDB();
+  const ext = await startExtension();
+  await openPopup(ext);
+  const set = vi.spyOn(ext.popup.storage.local, 'set').mockRejectedValue(new Error('Disk full'));
+  screen.getByText('Save tabs').click();
+  ext.api.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  screen.getByText('Current tab and tabs to the right').click();
+  (await screen.findByText('Retry failed')).click();
+  await screen.findByText('Saved 3 tabs as separate notes');
+  expect(set).toHaveBeenCalled();
+  screen.getByText('Undo').click();
+  await screen.findByText('Moved to Trash');
+  expect(await db.getAllNotes()).toEqual([]);
 });

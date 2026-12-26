@@ -3,10 +3,23 @@ const INVALID_SERVER_URL_ERROR = "Server URL must be http://localhost:<port>.";
 const MAX_ERRORS = 3;
 
 async function storeError(message) {
-  const { recentErrors = [] } = await chrome.storage.local.get("recentErrors");
-  recentErrors.unshift({ message, time: Date.now() });
-  if (recentErrors.length > MAX_ERRORS) recentErrors.length = MAX_ERRORS;
-  await chrome.storage.local.set({ recentErrors });
+  try {
+    const { recentErrors = [] } = await chrome.storage.local.get("recentErrors");
+    recentErrors.unshift({ message, time: Date.now() });
+    if (recentErrors.length > MAX_ERRORS) recentErrors.length = MAX_ERRORS;
+    await chrome.storage.local.set({ recentErrors });
+  } catch (error) {
+    // The history is a convenience. The popup still needs its reply.
+    console.warn("Keeper: could not record an error", error);
+  }
+}
+
+function isUnreachable(error) {
+  return error.name === "TypeError" || error.name === "TimeoutError";
+}
+
+function errorMessage(error) {
+  return isUnreachable(error) ? "Could not reach Keeper." : error.message;
 }
 
 async function getServerUrl() {
@@ -73,7 +86,7 @@ async function saveTabs(serverUrl, tabs) {
       const note = await saveNote(serverUrl, { title: tab.title, body: tab.url });
       ids.push(note.id);
     } catch (error) {
-      if (error.name === "TypeError" || error.name === "TimeoutError") {
+      if (isUnreachable(error)) {
         // Don't keep trying every remaining tab if the server is unreachable.
         failed.push(...tabs.slice(index));
         break;
@@ -126,9 +139,19 @@ async function getPageSelectionText(info, tab) {
   }
 }
 
+// Inline and blob addresses mean nothing outside the page that made them.
+function isInlineImage(url) {
+  return /^(blob|data):/i.test(url);
+}
+
+function imageBody(url) {
+  if (isInlineImage(url)) throw new Error("This image needs to be pasted into Keeper.");
+  return url;
+}
+
 async function buildNote(info, tab) {
   if (info.menuItemId === "save-page") {
-    return { title: tab.title || undefined, body: tab.url || "" };
+    return { title: tab?.title || undefined, body: tab?.url || "" };
   }
   if (info.menuItemId === "keep-image") {
     // Image CDN URLs often have no file extension. Preserve the image markup.
@@ -140,7 +163,7 @@ async function buildNote(info, tab) {
     return { body: `![Image](${url})`, inSight: true };
   }
   if (info.menuItemId === "save-image") {
-    return { body: info.srcUrl || "" };
+    return { body: imageBody(info.srcUrl || "") };
   }
   if (info.menuItemId === "save-link") {
     return { body: info.linkUrl || "" };
@@ -149,11 +172,13 @@ async function buildNote(info, tab) {
     const pageSelection = await getPageSelectionText(info, tab);
     return { body: pageSelection || info.selectionText || "" };
   }
-  // A linked image exposes both URLs. Prefer the image for tagged captures.
-  if (info.srcUrl && (!info.mediaType || info.mediaType === "image")) return { body: info.srcUrl };
+  // A linked image exposes both URLs. Prefer the image for tagged captures,
+  // unless it is an inline thumbnail.
+  const image = !info.mediaType || info.mediaType === "image" ? info.srcUrl : "";
+  if (image && !(info.linkUrl && isInlineImage(image))) return { body: imageBody(image) };
   if (info.linkUrl) return { body: info.linkUrl };
   // Page save
-  return { title: tab.title || undefined, body: tab.url || "" };
+  return { title: tab?.title || undefined, body: tab?.url || "" };
 }
 
 const TAG_REFRESH = "keeper-refresh-tags";
@@ -207,7 +232,7 @@ async function rebuildMenus(serverUrl, tags) {
     chrome.contextMenus.create({
       parentId: "save-tagged",
       id: tagId(serverUrl, tag.id),
-      title: tag.name,
+      title: tag.name.replaceAll("&", "&&"), // A single & marks an access key.
       contexts: TAG_CONTEXTS,
     });
   }
@@ -316,13 +341,29 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   handlePopup(msg)
     .then(result => sendResponse({ ok: true, ...result }))
     .catch(async error => {
-      const message = error.name === "TypeError" || error.name === "TimeoutError"
-        ? "Could not reach Keeper." : error.message;
+      const message = errorMessage(error);
       if (msg.type !== "sight-info" && msg.type !== "refresh-tags") await storeError(message);
       sendResponse({ ok: false, error: message });
     });
   return true;
 });
+
+const badgeTimers = new Map();
+async function showBadge(tab, text, color) {
+  if (typeof tab?.id !== "number") return;
+  const tabId = tab.id;
+  // Don't let an earlier success clear this badge.
+  clearTimeout(badgeTimers.get(tabId));
+  badgeTimers.delete(tabId);
+  try {
+    await Promise.all([
+      chrome.action.setBadgeText({ text, tabId }),
+      color && chrome.action.setBadgeBackgroundColor({ color, tabId }),
+    ]);
+  } catch (error) {
+    console.debug("Keeper: the tab closed before its badge changed", error);
+  }
+}
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   try {
@@ -330,13 +371,12 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const tagged = String(info.menuItemId).startsWith("tag:");
     if (tagged) note.tagIds = [info.menuItemId];
     await saveNote(await getServerUrl(), note);
-    chrome.action.setBadgeText({ text: "✓", tabId: tab.id });
-    chrome.action.setBadgeBackgroundColor({ color: "#16a34a", tabId: tab.id });
-    setTimeout(() => chrome.action.setBadgeText({ text: "", tabId: tab.id }), 2000);
   } catch (err) {
     console.error("Keeper: failed to save note", err);
-    chrome.action.setBadgeText({ text: "!", tabId: tab.id });
-    chrome.action.setBadgeBackgroundColor({ color: "#dc2626", tabId: tab.id });
-    await storeError(err.message || String(err));
+    showBadge(tab, "!", "#dc2626");
+    await storeError(errorMessage(err));
+    return;
   }
+  showBadge(tab, "✓", "#16a34a");
+  if (tab) badgeTimers.set(tab.id, setTimeout(() => showBadge(tab, ""), 2000));
 });

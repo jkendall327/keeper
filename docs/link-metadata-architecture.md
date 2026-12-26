@@ -54,8 +54,8 @@ It preserves the existing safety checks:
 - HTTP(S)-only URLs.
 - private IP and private network rejection.
 - fetch timeout.
-- redirect following through `fetch`.
-- maximum HTML response size.
+- up to five redirects, followed manually so every hop passes the same checks.
+- only the first 1 MB of HTML is read.
 - `text/html` content-type check.
 
 It uses Cheerio to extract:
@@ -65,21 +65,21 @@ It uses Cheerio to extract:
 - `twitter:image`, `twitter:image:src`, `twitter:title`
 - fallback page `<title>`
 
-Relative image and canonical URLs are resolved against the final response URL.
+Relative image and canonical URLs are resolved against the final response URL. Images on private hosts are skipped.
 
 ### Background Queue
 
 The queue lives in `server/link-preview-queue.ts`.
 
-On note create/update, routes enqueue all URLs from the note body. On server startup, the queue scans existing note links and enqueues URLs that are missing, errored, missing-image, or stale.
+On note create/update, routes enqueue all URLs from the note body. On server startup, the queue scans existing note links and enqueues URLs with no metadata, a past error, or metadata older than seven days.
 
 Processing flow:
 
 1. Check `linkPreviewFetchEnabled`.
-2. Claim the next due job from `link_metadata_jobs`.
+2. Claim the next due job from `link_metadata_jobs`. Drop jobs for URLs no note links to any more.
 3. Fetch and parse metadata.
 4. On `found` or `missing`, write `link_metadata` and delete the job.
-5. On `error`, write an error metadata row and reschedule the job with backoff.
+5. On `error`, keep any earlier preview or write an error metadata row, then reschedule the job with backoff. Delays grow from one minute to a day, then repeat daily.
 6. Broadcast `refresh` only when a useful image is newly found or changed.
 
 The queue is intentionally in-process and SQLite-backed. This keeps the system simple while making work persistent across server restarts.

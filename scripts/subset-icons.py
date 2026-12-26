@@ -1,14 +1,17 @@
-"""Run from the project root with fonttools and brotli when adding icons.
+"""Run with fonttools and brotli installed when adding icons.
 
 Generate a smaller Material Symbols font from the bundled Apache-2.0 font.
 Keep all axes (including FILL) and the original font for custom tag icons.
 """
 import json
+import os
 import re
 from pathlib import Path
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
+
+os.chdir(Path(__file__).resolve().parent.parent)
 
 components = Path("src/components")
 font = TTFont(next(Path("public/fonts").glob("k*.woff2")))

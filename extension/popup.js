@@ -358,7 +358,14 @@ async function start() {
   ]);
   serverUrl = config.serverUrl;
   $("serverUrl").value = serverUrl;
-  if (!draft.version && stored[draftKey]) draft = stored[draftKey];
+  if (stored[draftKey]) {
+    // Typing can start before storage answers. Add it to the end, where the
+    // cursor would have been.
+    const early = draft.text;
+    draft = stored[draftKey];
+    draft.text += early;
+    if (early) changed();
+  }
   renderDraft();
   loadTabs();
   refreshTags();

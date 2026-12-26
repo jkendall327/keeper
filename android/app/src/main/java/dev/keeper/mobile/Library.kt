@@ -126,13 +126,21 @@ fun Library(app: KeeperApp) {
         }
     }
     val scroll = key(filters, query) { rememberLazyListState() }
-    var hideSearch by rememberSaveable(filters, query) { mutableStateOf(false) }
+    val density = LocalDensity.current
+    // These outlive the reader and filter changes. The list's top padding must not
+    // fall back to an estimate while the bar is hidden, or the notes jump.
+    val bar = remember(density) { BarScroll(with(density) { 40.dp.toPx() }) }
+    var barHeight by remember { mutableStateOf(72.dp) }
+    val showBar by remember(scroll, bar, density) { derivedStateOf {
+        !bar.hidden || visible.isEmpty() || scroll.firstVisibleItemIndex == 0 &&
+            scroll.firstVisibleItemScrollOffset < with(density) { barHeight.toPx() }
+    } }
     fun search(next: Filters, text: String = query) {
         marked = arrayListOf()
         shuffle = emptyMap()
         filters = next
         query = text
-        hideSearch = false
+        bar.show()
     }
     fun navigate(next: Filters, text: String = query) {
         focus.clearFocus()
@@ -151,7 +159,7 @@ fun Library(app: KeeperApp) {
     fun select(note: Note) {
         if (note.issue != null) return
         if (selection.any { it.trashed != note.trashed }) return
-        hideSearch = false
+        bar.show()
         marked = ArrayList(if (note.id in markedIds) marked - note.id else marked + note.id)
         focus.clearFocus()
     }
@@ -195,7 +203,8 @@ fun Library(app: KeeperApp) {
             try {
                 withContext(Dispatchers.IO) {
                     app.store.change(listOf(note.id)) { current ->
-                        check(current.body == note.body)
+                        // Another box may have changed since this card was drawn.
+                        check(current.body.uncheckedTasks() == note.body.uncheckedTasks())
                         current.toggleTask(offset)
                     }
                 }
@@ -251,9 +260,10 @@ fun Library(app: KeeperApp) {
                         change(selection, it)
                     }
                 }, floatingActionButton = {
+                    val label = if (filters.view == Filter.Tasks) "New TODO" else "New note"
+                    // Material hides the text from screen readers, so the icon always carries the label.
                     if (selection.isEmpty()) ExtendedFloatingActionButton(
-                        text = { Text(if (filters.view == Filter.Tasks) "New TODO" else "New note") },
-                        icon = { Icon(Icons.Default.Add, if (hideSearch) "New note" else null) }, expanded = !hideSearch,
+                        text = { Text(label) }, icon = { Icon(Icons.Default.Add, label) }, expanded = showBar,
                         containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
                         onClick = {
                             val chosen = filters.tags
@@ -263,22 +273,23 @@ fun Library(app: KeeperApp) {
                         })
                 }) { padding ->
                     var focused by remember { mutableStateOf(false) }
-                    val density = LocalDensity.current
-                    var barHeight by remember { mutableStateOf(72.dp) }
-                    val connection = remember(filters, query) {
+                    val connection = remember(bar) {
                         object : NestedScrollConnection {
                             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                                 if (source == NestedScrollSource.UserInput && consumed.y != 0f) {
-                                    hideSearch = consumed.y < 0f
+                                    bar.drag(consumed.y)
                                     if (focused) focus.clearFocus()
                                 }
                                 return Offset.Zero
                             }
                         }
                     }
-                    val nearTop by remember(scroll) { derivedStateOf {
-                        scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0
-                    } }
+                    // The list anchors to its first note. At the very top, show new arrivals instead.
+                    DisposableEffect(scroll, visible.firstOrNull()?.id) {
+                        if (!scroll.isScrollInProgress && scroll.firstVisibleItemIndex == 0 &&
+                            scroll.firstVisibleItemScrollOffset == 0) scroll.requestScrollToItem(0)
+                        onDispose {}
+                    }
                     Box(Modifier.padding(padding).fillMaxSize()) {
                         if (ready == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = barHeight))
                         else if (visible.isEmpty() && Section.Sight !in groups) {
@@ -311,7 +322,7 @@ fun Library(app: KeeperApp) {
                                 }
                             }
                         }
-                        androidx.compose.animation.AnimatedVisibility(!hideSearch || nearTop || visible.isEmpty(),
+                        androidx.compose.animation.AnimatedVisibility(showBar,
                             enter = slideInVertically { -it }, exit = slideOutVertically { -it }) {
                             Box(Modifier.onFocusChanged { focused = it.hasFocus }.onSizeChanged {
                                 barHeight = with(density) { it.height.toDp() }

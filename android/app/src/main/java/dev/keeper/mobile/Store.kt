@@ -268,7 +268,8 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db
 
     private fun queue(db: SQLiteDatabase, base: Note, next: Note) {
         require(base.id == next.id)
-        require(next.body.isNotBlank() || next.files.isNotEmpty())
+        // As on the server, a blank note can still be pinned, tagged, archived or trashed.
+        require(next.body.isNotBlank() || next.files.isNotEmpty() || next.body == base.body)
         val changed = next.copy(updated = Instant.now().toString())
         db.execSQL("INSERT INTO edits VALUES(?,?,?,?)", arrayOf(UUID.randomUUID().toString(), base.id,
             base.json().toString(), changed.json().toString()))
@@ -308,6 +309,16 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "keeper.db
         } finally { db.endTransaction() }
         if (changed.isNotEmpty()) changes.update { it + 1 }
         return changed
+    }
+
+    // Captures that were discarded, or deleted elsewhere after upload, leave their images
+    // behind. Allow a day so a capture still being written isn't mistaken for one.
+    fun deleteOrphanedCaptures(now: Long = System.currentTimeMillis()) {
+        val used = rows(true).flatMapTo(hashSetOf()) { it.files }
+        edits().forEach { used.addAll(it.base.files); used.addAll(it.next.files) }
+        mediaDir.listFiles()?.filter {
+            it.extension.isNotEmpty() && it.name !in used && now - it.lastModified() > 86_400_000
+        }?.forEach { it.delete() }
     }
 
     enum class Resolution { SERVER, MINE, BOTH }

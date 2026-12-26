@@ -307,4 +307,38 @@ class SyncTest {
         val pinned = b.copy(pinned = true)
         assertEquals(listOf(pinned, c, a), order.arrange(listOf(a, c, pinned)))
     }
+
+    @Test fun blankNotesCanBeOrganizedButNotCreatedByEditing() {
+        val base = Note("blank", "Title only", "", emptyList(), false, false, "2026-01-01", revision = 1)
+        val text = base.copy(id = "text", body = "words")
+        store.reconcile(listOf(base, text), emptyList(), null)
+        store.change(listOf(base.id), NoteAction.Archive::apply)
+        store.edit(store.notes().single { it.id == base.id }, base.copy(pinned = true, archived = true))
+        assertTrue(store.notes().single { it.id == base.id }.let { it.archived && it.pinned })
+        assertThrows(IllegalArgumentException::class.java) { store.edit(text, text.copy(body = " ")) }
+    }
+
+    @Test fun abandonedCaptureImagesAreRemovedButQueuedAndRecentOnesStay() {
+        val image = java.io.File(store.mediaDir, "queued-0.png").apply { writeText("x") }
+        val attached = java.io.File(store.mediaDir, "edited-0.png").apply { writeText("x") }
+        val orphan = java.io.File(store.mediaDir, "orphan-0.png").apply { writeText("x") }
+        val synced = java.io.File(store.mediaDir, "ab12").apply { writeText("x") }
+        val queued = Note("queued", "", "body", emptyList(), false, false, "2026-01-01", true, listOf(image.name))
+        store.writableDatabase.execSQL("INSERT INTO notes(id,title,body,tags,pinned,archived,updated,pending,files) " +
+            "VALUES('queued','','body','[]',0,0,'2026-01-01',1,?)", arrayOf(JSONArray(queued.files).toString()))
+        store.edit(queued.copy(id = "edited", files = listOf(attached.name)),
+            queued.copy(id = "edited", files = listOf(attached.name), pinned = true))
+        store.deleteOrphanedCaptures()
+        assertTrue(orphan.exists())
+        store.deleteOrphanedCaptures(System.currentTimeMillis() + 2 * 86_400_000L)
+        assertFalse(orphan.exists())
+        assertTrue(image.exists() && attached.exists() && synced.exists())
+    }
+
+    @Test fun taskComparisonIgnoresOnlyCheckmarks() {
+        val drawn = "- [ ] tea\n- [ ] milk"
+        assertEquals(drawn.uncheckedTasks(), "- [x] tea\n- [X] milk".uncheckedTasks())
+        assertNotEquals(drawn.uncheckedTasks(), "- [ ] tea\n- [ ] silk".uncheckedTasks())
+        assertNotEquals(drawn.uncheckedTasks(), "- [ ] milk".uncheckedTasks())
+    }
 }

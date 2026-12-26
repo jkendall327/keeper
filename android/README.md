@@ -38,7 +38,7 @@ Long-press a note and select others, then tap the tag icon. A dash means only so
 - Tap a checkbox in the list to check a Markdown task. The separate checkbox for a TODO completes and archives the entire note. Open it in Archive to reopen it. Long-press a card to select multiple notes for pinning, archiving, trashing or restoring. Tap **Undo** to reverse a batch.
 - Open a note and use the bottom toolbar to edit, change tags, pin, archive or trash. Long-press an icon for its label. Back saves valid edits and new notes on the phone. Use × to discard or keep a draft, then reopen it from **Menu → Drafts**. For unedited shares, tap **Save**. A shared image may require reselection if its source permission expires before saving.
 - Image-only notes show complete images in the list. Tap a note, then an image, to zoom. Keeper stores image proportions for future views. The first display can resize as the file arrives. Managing existing attachments, changing In sight slots, reminders, global tag administration and permanent deletion still use desktop Keeper.
-- Sync runs quietly. Open the drawer for sync status and **Unsynced** notes. A dot on the menu flags connection setup, access problems or notes that need review. Open a flagged note to compare copies. **Keep both** creates a new note, **Use mine** retries against the reviewed server copy and **Discard my changes** drops the phone edits. A deleted note can be saved as a new note. Copies of Markdown retain references to existing media, so keep the original if you need those files.
+- Sync runs quietly. Open the drawer for sync status and **Unsynced** notes. A dot on the menu flags connection setup, access problems or notes that need review. Open a flagged note to compare copies. **Keep both** creates a new note, **Use mine** retries against the reviewed server copy and **Discard my changes** drops the phone edits. A deleted note can be saved as a new note. Both notes share existing images, which stay until neither note uses them.
 
 ## How sync works
 
@@ -78,7 +78,7 @@ To revoke a lost phone, remove it from the tailnet, rotate the key file with a f
 
 ## Build and update
 
-A standard setup uses JDK 17 or 21, Android SDK platform 35 and build tools 35.0.0. From this directory run `./gradlew :app:assembleDebug :app:testDebugUnitTest`. Run `npm ci` at the repository root before the Android tests on a fresh checkout. The tests use SQLite under Robolectric. The end-to-end sync test starts a local Node process with Keeper's real mobile routes and a disposable database on a random loopback port. A debug package has a different signature from a release package. Use an emulator for debug work.
+A standard setup uses JDK 17 or 21, Android SDK platform 35 and build tools 35.0.0. From this directory run `./gradlew :app:assembleDebug :app:testDebugUnitTest`. Run `npm ci` at the repository root before the Android tests on a fresh checkout. The tests use SQLite under Robolectric. The end-to-end sync tests start a local Node process with Keeper's real mobile routes and a disposable database on a random loopback port. One of them loses requests and acknowledgements at random. A debug package has a different signature from a release package. Use an emulator for debug work.
 
 On the configured host, from the repository root, use the checkout-local tools in the ignored `.scratch/android-tools` directory.
 

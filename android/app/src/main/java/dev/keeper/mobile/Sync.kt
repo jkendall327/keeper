@@ -213,6 +213,7 @@ class SyncEngine(private val store: Store, private val connection: Connection) {
     private fun downloadImages(stopped: () -> Boolean) {
         val ids = store.notes().flatMap { it.mediaIds }.toSet()
         store.mediaDir.listFiles()?.filter { it.extension.isEmpty() && it.name !in ids }?.forEach { it.delete() }
+        store.deleteOrphanedCaptures()
         for (id in ids) {
             if (stopped()) return
             val file = File(store.mediaDir, id)
@@ -245,9 +246,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             val engine = SyncEngine(app.store, connection)
             try {
                 engine.run { isStopped }
+                // Android can stop the hourly refresh without starting another.
+                app.status.value = null
                 if (!isStopped) {
                     app.settings.edit().putLong("last", System.currentTimeMillis()).apply()
-                    app.status.value = null
                     // An unavailable updater must never cause a successful sync to retry.
                     runCatching { app.updates.schedule() }
                 }

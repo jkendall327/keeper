@@ -133,6 +133,7 @@ fun Reader(app: KeeperApp, note: Note, options: List<String>, showTag: (String) 
     fun save(next: Note) {
         if (busy) return
         busy = true
+        error = false
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { app.store.edit(note, next) }

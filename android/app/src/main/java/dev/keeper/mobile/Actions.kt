@@ -20,6 +20,9 @@ enum class NoteAction(val message: String) {
     }
 }
 
+private val taskBox = Regex("""\[[ xX]]""")
+internal fun String.uncheckedTasks() = replace(taskBox, "[ ]")
+
 fun Note.toggleTask(index: Int): Note {
     check(!trashed && body[index] in " xX")
     return copy(body = body.replaceRange(index, index + 1, if (body[index] == ' ') "x" else " "))

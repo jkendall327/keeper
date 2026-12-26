@@ -169,7 +169,8 @@ open class CaptureActivity : ComponentActivity() {
         fun exit() {
             if (busy) return
             // Receiving an external share alone is not consent to save it.
-            if (enabled && (dirty || restored != null)) save(Draft(title, body, images), tags, pinned)
+            // Rotating restores its draft, which is not consent either.
+            if (enabled && (dirty || (restored != null && this@CaptureActivity is EditActivity))) save(Draft(title, body, images), tags, pinned)
             else cancel()
         }
         BackHandler { exit() }

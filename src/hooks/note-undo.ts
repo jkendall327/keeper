@@ -7,7 +7,7 @@ import type { Toast } from './toast.ts';
 // Share one undo path across cards, the editor, chat, cleanup and keyboard actions.
 // Inverses use the original client so they don't generate another notification.
 export function withNoteUndo(client: KeeperClient, cache: QueryClient, notify: (toast: Toast) => void): KeeperClient {
-  const { notes } = client;
+  const { notes, tags } = client;
   function announce(count: number, action: string, reverse?: () => Promise<unknown>, removed: NoteId[] = []) {
     if (count === 0) return;
     const message = `${count === 1 ? 'Note' : `${String(count)} notes`} ${action}`;
@@ -38,6 +38,24 @@ export function withNoteUndo(client: KeeperClient, cache: QueryClient, notify: (
 
   return {
     ...client,
+    tags: {
+      ...tags,
+      async delete(id) {
+        const tag = await tags.delete(id);
+        if (tag !== null) notify({
+          message: `Tag “${tag.name}” deleted`,
+          undo: async () => {
+            try {
+              await tags.undelete(tag);
+            } finally {
+              await Promise.all([keeperKeys.notes, keeperKeys.tags, keeperKeys.reminders]
+                .map(queryKey => cache.invalidateQueries({ queryKey })));
+            }
+          },
+        });
+        return tag;
+      },
+    },
     notes: {
       ...notes,
       async toggleArchive(id) {

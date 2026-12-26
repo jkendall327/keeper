@@ -39,7 +39,7 @@ const operation = fc.oneof(
   { weight: 3, arbitrary: fc.record({ op: fc.constantFrom('archive' as const, 'unarchive' as const, 'trash' as const, 'restore' as const, 'delete' as const), slots, single: fc.boolean() }) },
   { weight: 4, arbitrary: fc.record({ op: fc.constantFrom('addTag' as const, 'removeTag' as const), slots, tag, single: fc.boolean() }) },
   { weight: 3, arbitrary: fc.record({ op: fc.constant('renameTag' as const), from: tag, to: tag }) },
-  { weight: 1, arbitrary: fc.record({ op: fc.constant('deleteTag' as const), tag }) },
+  { weight: 1, arbitrary: fc.record({ op: fc.constant('deleteTag' as const), tag, undo: fc.boolean() }) },
   { weight: 3, arbitrary: fc.record({ op: fc.constant('icon' as const), tag, icon: fc.constantFrom('star', 'home', null) }) },
   { weight: 1, arbitrary: fc.record({ op: fc.constantFrom('archiveTagged' as const, 'deduplicate' as const) }) },
 );
@@ -236,7 +236,14 @@ class Library {
         const row = (await db.getAllTags()).find(candidate => candidate.name === step.tag);
         expect(row !== undefined).toBe(this.tags.delete(step.tag));
         if (row === undefined) return;
-        await db.deleteTag(row.id);
+        const deleted = await db.deleteTag(row.id);
+        if (step.undo) {
+          // Undo puts back everything, including which TODOs were completed.
+          this.tags.add(step.tag);
+          if (deleted !== null) await db.restoreTag(deleted);
+          expect(await db.getAllTags()).toContainEqual(row);
+          return;
+        }
         this.icons.delete(step.tag);
         for (const note of this.notes) this.untag(note, step.tag);
         return;

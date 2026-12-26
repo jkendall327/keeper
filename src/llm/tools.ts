@@ -250,6 +250,14 @@ function truncatePreview(text: string): string {
   return `${normalized.slice(0, 157)}...`;
 }
 
+/** Names a note for the person approving a change, who can't recognize its ID. */
+function noteLabel({ title, body }: NoteWithTags): string {
+  const text = body.replace(/!\[[^\]]*\]\([^)]+\)/g, "").trim();
+  const label = title.trim() !== "" ? title.trim() : text.split("\n")[0]?.trim() ?? "";
+  if (label === "") return "Image";
+  return label.length <= 80 ? label : `${label.slice(0, 79)}…`;
+}
+
 export function snapshotNoteLink(note: NoteWithTags): NoteLinkSnapshot {
   return {
     id: note.id,
@@ -334,10 +342,9 @@ export async function executeTool(
     }
 
     case "delete_note": {
-      return confirm(
-        call.name,
-        `Move note "${call.args.id}" to trash?`,
-      );
+      const note = await keeper.notes.get(toNoteId(call.args.id));
+      if (note === null) return ok(call.name, `Note "${call.args.id}" not found.`);
+      return confirm(call.name, `Move “${noteLabel(note)}” to trash?`);
     }
 
     case "add_tag": {

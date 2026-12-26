@@ -495,6 +495,7 @@ function localKeeperClient(db: KeeperDB): KeeperClient {
       popularSuggestions: (noteId, limit) => db.getPopularTagSuggestions(noteId, limit),
       rename: (oldName, newName) => db.renameTag(oldName, newName),
       updateIcon: (tagId, icon) => db.updateTagIcon(tagId, icon),
+      undelete: (tag) => db.restoreTag(tag),
       delete: (tagId) => db.deleteTag(tagId),
     },
     search: { notes: (query) => db.search(query) },

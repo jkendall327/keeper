@@ -97,3 +97,19 @@ it('returns archived notes to In sight without extending their deadlines', async
   await screen.findByRole('button', { name: 'Remove from sight' });
   expect(await db.getInSight()).toMatchObject([{ id: slot?.id, expiresAt: slot?.expiresAt }]);
 });
+
+it('undoes deleting a tag, including its icon and its notes', async () => {
+  const db = getTestDB();
+  const user = userEvent.setup();
+  await db.createNote({ body: 'Soup', initialTagNames: ['recipes'] });
+  const [tag] = await db.getAllTags();
+  await db.updateTagIcon(tag?.id ?? 0, 'home');
+  await renderApp('/tag/recipes');
+  await screen.findByText('Soup');
+  await user.click(screen.getByRole('button', { name: 'Delete tag recipes' }));
+  await screen.findByText('Tag “recipes” deleted');
+  await waitFor(() => { expect(screen.queryByTestId('note-card-tag-recipes')).toBeNull(); });
+  await user.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(await screen.findByTestId('note-card-tag-recipes')).toBeVisible();
+  expect(await db.getAllTags()).toEqual([{ ...tag, icon: 'home' }]);
+});

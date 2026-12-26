@@ -4,6 +4,7 @@ import { Icon } from './Icon.tsx';
 import { NoteSearch } from './NoteSearch.tsx';
 import { TagApplier } from './TagApplier.tsx';
 import type { useBulkNoteActions } from '../hooks/useBulkNoteActions.ts';
+import { useAttempt } from '../hooks/useAttempt.ts';
 import { useKeeperRouteState } from '../hooks/useKeeperRouteState.ts';
 import { useNoteMutations, useTags } from '../hooks/useKeeperQuery.ts';
 import type { NoteId } from '../db/types.ts';
@@ -30,6 +31,7 @@ export function AppHeader({
   onToggleSidebar,
   searchInputRef,
 }: AppHeaderProps) {
+  const attempt = useAttempt();
   const [showBulkTagApplier, setShowBulkTagApplier] = useState(false);
   const { deduplicateNotes, deduplicating } = useNoteMutations();
   const [deduplicateStatus, setDeduplicateStatus] = useState('');
@@ -117,7 +119,7 @@ export function AppHeader({
         )}
         <button
           className={styles.actionButton}
-          onClick={() => { void handleRunCleanupActions(); }}
+          onClick={() => { attempt(handleRunCleanupActions()); }}
           title="Clean up notes"
           aria-label="Clean up notes"
           disabled={!cleanupEnabled}
@@ -138,7 +140,7 @@ export function AppHeader({
             {isTrashView && (
               <button
                 className={styles.actionButton}
-                onClick={() => { void handleBulkRestore(); }}
+                onClick={() => { attempt(handleBulkRestore()); }}
                 title="Restore"
               >
                 {isMobile ? <Icon name="restore_from_trash" size={20} /> : 'Restore'}
@@ -172,7 +174,7 @@ export function AppHeader({
             {!isArchiveView && !isTrashView && (
               <button
                 className={styles.actionButton}
-                onClick={() => { void handleBulkArchive(); }}
+                onClick={() => { attempt(handleBulkArchive()); }}
                 title="Archive"
               >
                 {isMobile ? <Icon name="archive" size={20} /> : 'Archive'}
@@ -188,7 +190,7 @@ export function AppHeader({
             )}
             <button
               className={clsx(styles.actionButton, styles.deleteButton)}
-              onClick={() => { void handleBulkDelete(); }}
+              onClick={() => { attempt(handleBulkDelete()); }}
               title="Delete"
             >
               {isMobile ? <Icon name="delete" size={20} /> : 'Delete'}

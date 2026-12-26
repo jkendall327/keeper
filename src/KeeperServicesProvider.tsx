@@ -19,6 +19,8 @@ export function KeeperServicesProvider({ children, value }: KeeperServicesProvid
         retry: false,
       },
       mutations: {
+        // Otherwise a change made offline waits silently instead of reporting a failure.
+        networkMode: 'always',
         retry: false,
       },
     },

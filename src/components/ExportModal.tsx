@@ -15,18 +15,26 @@ interface ExportModalProps {
   onDelete: () => void;
 }
 
+function isOnlyLinks({ title, body }: NoteWithTags) {
+  const urls = new Set(extractUrls(body));
+  return title === '' && body.split(/\s+/).every(word => word === '' || urls.has(word));
+}
+
 export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: ExportModalProps) {
   const dialogRef = useDialogDismiss<HTMLDivElement>(onClose);
   const [mode, setMode] = useState<Mode>('text');
   const [sorted, setSorted] = useState(false);
   const [copyResult, showCopyResult] = useTransientState<'copied' | 'failed' | null>(null, 2000);
   const [separator, setSeparator] = useState<'\n' | '\n\n'>('\n');
-  const [exportedNotes, setExportedNotes] = useState<NoteWithTags[] | null>(null);
-  const exportCompleted = exportedNotes !== null && notes.length > 0 &&
-    exportedNotes.length === notes.length && notes.every((note, index) => {
-      const exported = exportedNotes[index];
-      return exported?.id === note.id && exported.title === note.title && exported.body === note.body;
+  const [exported, setExported] = useState<Partial<Record<Mode, NoteWithTags[]>>>({});
+  // Notes can change while the dialog is open, which makes an earlier export stale.
+  const isExported = (kind: Mode) => notes.length > 0 &&
+    exported[kind]?.length === notes.length && notes.every((note, index) => {
+      const copy = exported[kind]?.[index];
+      return copy?.id === note.id && copy.title === note.title && copy.body === note.body;
     });
+  // Exporting links leaves any other text behind, so only then is deleting safe.
+  const canDelete = isExported('text') || (isExported('urls') && notes.every(isOnlyLinks));
 
   const textOutput = notes.map((n) => n.body).join(separator);
 
@@ -47,7 +55,7 @@ export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: Ex
     try {
       await navigator.clipboard.writeText(output);
       showCopyResult('copied');
-      setExportedNotes(notes);
+      setExported({ ...exported, [mode]: notes });
     } catch {
       showCopyResult('failed');
     }
@@ -61,11 +69,11 @@ export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: Ex
     a.download = mode === 'text' ? 'notes.txt' : 'urls.txt';
     a.click();
     URL.revokeObjectURL(url);
-    setExportedNotes(notes);
+    setExported({ ...exported, [mode]: notes });
   };
 
   const handleBurn = () => {
-    if (!exportCompleted) return;
+    if (!canDelete) return;
     onClose();
     onDelete();
   };
@@ -131,12 +139,12 @@ export function ExportModal({ notes, deletesPermanently, onClose, onDelete }: Ex
 
         <div className={styles.actions}>
           <button className={clsx(styles.actionButton, styles.copyButton)} onClick={() => { void handleCopy(); }}>
-            {copied && exportCompleted ? 'Copied!' : copyFailed ? 'Copy failed' : 'Copy to clipboard'}
+            {copied && isExported(mode) ? 'Copied!' : copyFailed ? 'Copy failed' : 'Copy to clipboard'}
           </button>
           <button className={styles.actionButton} onClick={handleDownload}>
             Download .txt
           </button>
-          {exportCompleted && (
+          {canDelete && (
             <button className={clsx(styles.actionButton, styles.burnButton)} onClick={handleBurn}>
               {deleteLabel}
             </button>

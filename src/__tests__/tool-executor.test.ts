@@ -114,10 +114,26 @@ describe('Tool executor', () => {
     await db.createNote({ body: 'To delete' });
     const result = await executeTool(keeper, { name: 'delete_note', args: { id: 'test-id-1' } });
     expect(result.needsConfirmation).toBe(true);
-    expect(result.result).toContain('Move note');
+    expect(result.result).toBe('Move “To delete” to trash?');
     // Note should still exist
     const note = await db.getNote(toNoteId('test-id-1'));
     expect(note?.body).toBe('To delete');
+  });
+
+  it.each([
+    [{ title: 'Groceries', body: 'Milk' }, 'Groceries'],
+    [{ body: '![Photo](media://abc)\nFrom the trip\nMore' }, 'From the trip'],
+    [{ body: '![Photo](media://abc)' }, 'Image'],
+    [{ body: 'x'.repeat(200) }, `${'x'.repeat(79)}…`],
+  ])('names the note when asking to delete it: %o', async (input, label) => {
+    const note = await db.createNote(input);
+    const { result } = await executeTool(keeper, { name: 'delete_note', args: { id: note.id } });
+    expect(result).toBe(`Move “${label}” to trash?`);
+  });
+
+  it('does not ask to delete a note that does not exist', async () => {
+    const result = await executeTool(keeper, { name: 'delete_note', args: { id: 'missing' } });
+    expect(result).toMatchObject({ needsConfirmation: false, result: 'Note "missing" not found.' });
   });
 
   it('loads legacy confirmed-delete results without making the action model-callable', () => {
@@ -285,6 +301,7 @@ function localKeeperClient(db: KeeperDB): KeeperClient {
       popularSuggestions: (noteId, limit) => db.getPopularTagSuggestions(noteId, limit),
       rename: (oldName, newName) => db.renameTag(oldName, newName),
       updateIcon: (tagId, icon) => db.updateTagIcon(tagId, icon),
+      undelete: (tag) => db.restoreTag(tag),
       delete: (tagId) => db.deleteTag(tagId),
     },
     search: { notes: (query) => db.search(query) },

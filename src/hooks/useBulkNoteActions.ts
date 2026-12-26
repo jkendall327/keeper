@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import type { NoteId, NoteWithTags, Tag } from '../db/types.ts';
+import { useAttempt } from './useAttempt.ts';
 import { useTransientState } from './useTransientState.ts';
 
 interface UseBulkNoteActionsOptions {
@@ -43,6 +44,7 @@ export function useBulkNoteActions({
   restoreNotes,
   trashNotes,
 }: UseBulkNoteActionsOptions) {
+  const attempt = useAttempt();
   const [selection, setSelectedNoteIds] = useState<Set<NoteId>>(new Set());
   const [cleanupStatus, showCleanupStatus] = useTransientState('', 3500);
 
@@ -83,7 +85,7 @@ export function useBulkNoteActions({
     } else if (event.key === 'Escape') {
       clearSelection();
     } else {
-      void handleBulkDelete();
+      attempt(handleBulkDelete());
     }
   });
 

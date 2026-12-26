@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+import { ToastContext } from '../hooks/toast.ts';
+import { useAttempt } from '../hooks/useAttempt.ts';
 import { useTransientState } from '../hooks/useTransientState.ts';
 import type { NoteWithTags } from '../db/types.ts';
 import { SightButton } from './InSight.tsx';
@@ -31,14 +34,16 @@ export function NoteActions({
   onDelete,
   onPin,
 }: NoteActionsProps) {
+  const attempt = useAttempt();
+  const notify = useContext(ToastContext);
   const [copied, showCopied] = useTransientState(false, 1500);
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(copyText ?? note.body);
       showCopied(true);
-    } catch (err) {
-      console.error('Failed to copy note:', err);
+    } catch {
+      notify({ message: 'Couldn’t copy note.', error: true });
     }
   };
 
@@ -83,7 +88,7 @@ export function NoteActions({
         className={buttonClassName}
         onClick={(e) => {
           e.stopPropagation();
-          void handleArchive();
+          attempt(handleArchive());
         }}
         aria-label={isTrashView === true ? 'Restore note' : note.archived ? 'Unarchive note' : 'Archive note'}
         title={isTrashView === true ? 'Restore note' : note.archived ? 'Unarchive note' : 'Archive note'}
@@ -94,7 +99,7 @@ export function NoteActions({
         className={buttonClassName}
         onClick={(e) => {
           e.stopPropagation();
-          void handleDelete();
+          attempt(handleDelete());
         }}
         aria-label="Delete note"
         title="Delete note"
@@ -107,7 +112,7 @@ export function NoteActions({
           className={buttonClassName}
           onClick={(e) => {
             e.stopPropagation();
-            void handlePin();
+            attempt(handlePin());
           }}
           aria-label={note.pinned ? 'Unpin note' : 'Pin note'}
           title={note.pinned ? 'Unpin note' : 'Pin note'}

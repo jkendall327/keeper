@@ -1,5 +1,6 @@
-import { useRef } from 'react';
+import { useContext, useRef } from 'react';
 import type { NoteWithTags } from '../../db/types.ts';
+import { ToastContext } from '../../hooks/toast.ts';
 import { useKeeperServices } from '../../services.ts';
 import { MarkdownPreview } from '../MarkdownPreview.tsx';
 import { NoteModalImagePreview } from './NoteModalImagePreview.tsx';
@@ -30,6 +31,7 @@ export function NoteModalEditor({
   onOpenImage,
 }: NoteModalEditorProps) {
   const { client } = useKeeperServices();
+  const notify = useContext(ToastContext);
   const bodyHistoryRef = useRef<string[]>([note.body]);
   const bodyHistoryIndexRef = useRef(0);
   const bodyNextCheckpointRef = useRef(false);
@@ -185,8 +187,8 @@ export function NoteModalEditor({
         onKeyDown={handleBodyKeyDown}
         onPaste={(e) => {
           bodyNextCheckpointRef.current = true;
-          handlePaste(e).catch((err: unknown) => {
-            console.error('Failed to handle paste:', err);
+          handlePaste(e).catch(() => {
+            notify({ message: 'Couldn’t add image.', error: true });
           });
         }}
       />

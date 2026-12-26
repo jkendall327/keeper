@@ -113,6 +113,7 @@ A temporary holding area for:
 **"Burn After Export" Feature:**
 - Offered only after the current selection has been copied or downloaded
 - Moves the notes to Trash. Exporting from Trash deletes them permanently
+- After exporting only URLs, offered only if the notes hold nothing but links
 - Maintains "inbox zero" workflow
 
 ### 2.6 Reminders

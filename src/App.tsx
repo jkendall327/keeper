@@ -19,6 +19,7 @@ import {
   useReminders,
 } from './hooks/useKeeperQuery.ts';
 import { validateSearch } from './search-filters.ts';
+import { useAttempt } from './hooks/useAttempt.ts';
 import { useBulkNoteActions } from './hooks/useBulkNoteActions.ts';
 import { useExtensionBadge } from './hooks/useExtensionBadge.ts';
 import { useSidebarSwipe } from './hooks/useSidebarSwipe.ts';
@@ -65,6 +66,7 @@ function KeeperApp() {
 }
 
 function KeeperContent() {
+  const attempt = useAttempt();
   const { data: backup } = useBackupNotice();
   const noteMutations = useNoteMutations();
   const { acknowledgeDue } = useReminderMutations();
@@ -224,7 +226,7 @@ function KeeperContent() {
           notes={selectedNotes}
           deletesPermanently={isTrashView}
           onClose={() => { setShowExportModal(false); }}
-          onDelete={() => { void handleBulkDelete(); }}
+          onDelete={() => { attempt(handleBulkDelete()); }}
         />
       )}
     </div>

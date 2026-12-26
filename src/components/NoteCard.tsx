@@ -1,5 +1,6 @@
 import { memo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
+import { useAttempt } from '../hooks/useAttempt.ts';
 import { TodoCheck } from './Todos.tsx';
 import { isTodoTag, tagDisplayIcon, type NoteWithTags, type Reminder, type Tag } from '../db/types.ts';
 import { formatReminderDateTime } from '../utils/reminders.ts';
@@ -36,6 +37,7 @@ interface NoteCardProps {
 
 // Memoized so adding or refreshing one note does not re-render every other card.
 export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSelect, onSelectionToggle, onLongPress, noteCommands, isSelected, showLinkPreviews, isMobile, isTrashView, searchQuery = '', substringSearch = false, onTagSelect }: NoteCardProps) {
+  const attempt = useAttempt();
   const [showTagApplier, setShowTagApplier] = useState(false);
   const tagBtnRef = useRef<HTMLButtonElement>(null);
   const closeTagApplier = () => { setShowTagApplier(false); };
@@ -157,7 +159,7 @@ export const NoteCard = memo(function NoteCard({ note, reminder, allTags, onSele
             className={styles.iconButton}
             onClick={(e) => {
               e.stopPropagation();
-              void noteCommands.togglePin(note.id);
+              attempt(noteCommands.togglePin(note.id));
             }}
             aria-label={note.pinned ? 'Unpin note' : 'Pin note'}
             title={note.pinned ? 'Unpin note' : 'Pin note'}

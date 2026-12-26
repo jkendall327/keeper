@@ -484,6 +484,25 @@ it('requires exporting again when a selected note changes after export', async (
   expect(screen.getByRole('button', { name: 'Move this note to trash' })).toBeInTheDocument();
 });
 
+it.each([
+  ['Read https://example.com later', false],
+  ['https://example.com\nhttps://example.org', true],
+])('after exporting only the links of "%s", offers deletion: %s', async (body, offered) => {
+  const user = userEvent.setup();
+  await getTestDB().createNote({ body });
+  await renderApp();
+  screen.getByPlaceholderText('Take a note...').blur();
+  await user.keyboard('{Control>}a{/Control}');
+  await user.click(screen.getByRole('button', { name: 'Export' }));
+  await user.click(screen.getByRole('button', { name: 'URLs' }));
+  await user.click(screen.getByRole('button', { name: 'Copy to clipboard' }));
+  expect(await screen.findByText('Copied!')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Move this note to trash' }) !== null).toBe(offered);
+  await user.click(screen.getByRole('button', { name: 'Text' }));
+  await user.click(screen.getByRole('button', { name: 'Download .txt' }));
+  expect(screen.getByRole('button', { name: 'Move this note to trash' })).toBeVisible();
+});
+
 it('runs autotag rules from the toolbar and archives matching notes', async () => {
   const user = userEvent.setup();
   await getTestDB().createAutoTagRule({ pattern: 'example\\.com', tagNames: ['web'] });

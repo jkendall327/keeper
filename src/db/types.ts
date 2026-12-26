@@ -53,7 +53,7 @@ export interface Tag {
 
 export const TODO_TAG = "TODO";
 
-export function isTodoTag(tag: Tag): boolean {
+export function isTodoTag(tag: Pick<Tag, "name">): boolean {
   return tag.name.toUpperCase() === TODO_TAG;
 }
 
@@ -257,6 +257,13 @@ export interface CreateNoteInput {
   initialTagNames?: string[];
 }
 
+/** What deleting a tag removed, so that Undo can put it back. */
+export interface DeletedTag extends Tag {
+  noteIds: NoteId[];
+  /** Progress kept only while a note is a TODO. */
+  todos: { id: NoteId; snoozedUntil: number | null; archivedBefore: number | null }[];
+}
+
 export interface UpdateNoteInput {
   revision?: number | undefined;
   id: NoteId;
@@ -309,7 +316,8 @@ export interface KeeperDB {
   getPopularTagSuggestions(noteId: NoteId, limit: number): Promise<Tag[]>;
   renameTag(oldName: string, newName: string): Promise<void>;
   updateTagIcon(tagId: number, icon: string | null): Promise<void>;
-  deleteTag(tagId: number): Promise<void>;
+  deleteTag(tagId: number): Promise<DeletedTag | null>;
+  restoreTag(tag: DeletedTag): Promise<void>;
   getAllTags(): Promise<Tag[]>;
 
   // Search

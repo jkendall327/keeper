@@ -34,6 +34,32 @@ describe('Tags', () => {
     expect((await api.getAllTags()).map((tag) => tag.name)).toEqual(['new']);
   });
 
+  it('undoes a deletion after notes and tags have moved on', async () => {
+    const done = await api.createNote({ body: 'Done', initialTagNames: ['TODO'] });
+    const reopened = await api.createNote({ body: 'Reopened', initialTagNames: ['TODO'] });
+    const hidden = await api.createNote({ body: 'Hidden', initialTagNames: ['TODO'] });
+    const gone = await api.createNote({ body: 'Gone', initialTagNames: ['TODO'] });
+    await api.updateTodo(done.id, { completed: true });
+    await api.updateTodo(reopened.id, { completed: true });
+    await api.updateTodo(hidden.id, { snoozedUntil: 5000 });
+    const [tag] = await api.getAllTags();
+    const deleted = await api.deleteTag(tag?.id ?? 0);
+    if (deleted === null) throw new Error('Expected a deleted tag');
+    expect(await api.deleteTag(deleted.id)).toBeNull();
+
+    await api.archiveNotes([reopened.id], false);
+    await api.deleteNote(gone.id);
+    const later = await api.createNote({ body: 'Later', initialTagNames: ['TODO'] });
+    await api.restoreTag(deleted);
+    await api.restoreTag(deleted);
+
+    expect(await api.getAllTags()).toHaveLength(1);
+    expect((await api.getOpenTodos()).map(note => note.id).sort()).toEqual([reopened.id, hidden.id, later.id].sort());
+    expect(await api.getNote(done.id)).toMatchObject({ archived: true, todoCompleted: true });
+    expect((await api.getTodoPreview(4000)).items.map(item => item.id)).not.toContain(hidden.id);
+    expect((await api.getTodoPreview(6000)).items.map(item => item.id)).toContain(hidden.id);
+  });
+
   it('rolls back the whole batch, including a new label, on failure', async () => {
     const note = await api.createNote({ body: 'Valid note' });
     expect(() => api.addTagToNotes([note.id, toNoteId('missing')], 'rollback')).toThrow();

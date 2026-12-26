@@ -5,6 +5,7 @@ import type {
   AutoTagRuleInput,
   AutoTagRunResult,
   CreateNoteInput,
+  DeletedTag,
   LinkMetadata,
   Media,
   NoteId,
@@ -76,7 +77,8 @@ export interface KeeperClient {
     popularSuggestions(noteId: NoteId, limit: number, options?: RequestOptions): Promise<Tag[]>;
     rename(oldName: string, newName: string): Promise<void>;
     updateIcon(tagId: number, icon: string | null): Promise<void>;
-    delete(tagId: number): Promise<void>;
+    delete(tagId: number): Promise<DeletedTag | null>;
+    undelete(tag: DeletedTag): Promise<void>;
   };
   search: {
     notes(query: string, options?: SearchRequestOptions): Promise<SearchResult[]>;
@@ -234,7 +236,9 @@ export function createHttpClient(fetchFn: FetchFn = (...args) => globalThis.fetc
         fetchVoid(fetchFn, '/api/tags/rename', jsonOpts('PUT', { oldName, newName })),
       updateIcon: (tagId, icon) =>
         fetchVoid(fetchFn, `/api/tags/${String(tagId)}/icon`, jsonOpts('PUT', { icon })),
-      delete: (tagId) => fetchVoid(fetchFn, `/api/tags/${String(tagId)}`, { method: 'DELETE' }),
+      delete: async (tagId) =>
+        (await fetchJson<{ deleted: DeletedTag | null }>(fetchFn, `/api/tags/${String(tagId)}`, { method: 'DELETE' })).deleted,
+      undelete: (tag) => fetchVoid(fetchFn, '/api/tags/undelete', jsonOpts('POST', tag)),
     },
     search: {
       notes: (query, options) => {

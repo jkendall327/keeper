@@ -1,6 +1,6 @@
-import { TODO_TAG, type KeeperDB } from "../types.ts";
+import { isTodoTag, toNoteId, TODO_TAG, type KeeperDB } from "../types.ts";
 import { ID_LIST, type KeeperDBContext } from "./context.ts";
-import { rowNumber, rowToTag } from "./rows.ts";
+import { rowNumber, rowNullableNumber, rowString, rowToTag } from "./rows.ts";
 
 export function createTagMethods({ db, ensureTag, readNote }: KeeperDBContext): Pick<
   KeeperDB,
@@ -12,6 +12,7 @@ export function createTagMethods({ db, ensureTag, readNote }: KeeperDBContext): 
   | "renameTag"
   | "updateTagIcon"
   | "deleteTag"
+  | "restoreTag"
   | "getAllTags"
 > {
   function findTag(name: string): number | null {
@@ -117,11 +118,59 @@ export function createTagMethods({ db, ensureTag, readNote }: KeeperDBContext): 
     },
 
     deleteTag(tagId) {
-      db.transaction(() => {
-        if (db.query("SELECT 1 FROM tags WHERE id = ? AND name = ? COLLATE NOCASE", [tagId, TODO_TAG]).length > 0) {
-          clearTodoState(tagId);
-        }
+      return Promise.resolve(db.transaction(() => {
+        const row = db.query("SELECT id, name, icon FROM tags WHERE id = ?", [tagId])[0];
+        if (row === undefined) return null;
+        const tag = rowToTag(row);
+        const noteIds = db.query("SELECT note_id FROM note_tags WHERE tag_id = ?", [tagId])
+          .map(item => toNoteId(rowString(item, "note_id")));
+        const todos = !isTodoTag(tag) ? [] : db.query(
+          `SELECT n.id, n.archived_before_completion, s.until_ms
+           FROM note_tags nt
+           JOIN notes n ON n.id = nt.note_id
+           LEFT JOIN todo_snoozes s ON s.note_id = n.id
+           WHERE nt.tag_id = ? AND (n.archived_before_completion IS NOT NULL OR s.until_ms IS NOT NULL)`,
+          [tagId],
+        ).map(item => ({
+          id: toNoteId(rowString(item, "id")),
+          snoozedUntil: rowNullableNumber(item, "until_ms"),
+          archivedBefore: rowNullableNumber(item, "archived_before_completion"),
+        }));
+        if (isTodoTag(tag)) clearTodoState(tagId);
         db.run("DELETE FROM tags WHERE id = ?", [tagId]);
+        return { ...tag, noteIds, todos };
+      }));
+    },
+
+    restoreTag({ id, name, icon, noteIds, todos }) {
+      db.transaction(() => {
+        // The name may be in use again. Join that tag instead of replacing it.
+        const sameName = isTodoTag({ name }) ? "name = ? COLLATE NOCASE" : "name = ?";
+        if (db.query(`SELECT 1 FROM tags WHERE id = ? OR ${sameName}`, [id, name]).length === 0) {
+          db.run("INSERT INTO tags (id, name, icon) VALUES (?, ?, ?)", [id, name, icon]);
+        }
+        // Notes may have been deleted for good since.
+        db.run(
+          `INSERT OR IGNORE INTO note_tags (note_id, tag_id) SELECT id, ? FROM notes WHERE id IN ${ID_LIST}`,
+          [ensureTag(name), JSON.stringify(noteIds)],
+        );
+        if (todos.length === 0) return;
+        const states = JSON.stringify(todos);
+        db.run(
+          `INSERT OR IGNORE INTO todo_snoozes (note_id, until_ms)
+           SELECT n.id, json_extract(value, '$.snoozedUntil')
+           FROM json_each(?) JOIN notes n ON n.id = json_extract(value, '$.id')
+           WHERE json_extract(value, '$.snoozedUntil') IS NOT NULL`,
+          [states],
+        );
+        // A note unarchived since then has been reopened.
+        db.run(
+          `UPDATE notes SET archived_before_completion = json_extract(value, '$.archivedBefore')
+           FROM json_each(?)
+           WHERE notes.id = json_extract(value, '$.id') AND notes.archived = 1
+             AND notes.archived_before_completion IS NULL`,
+          [states],
+        );
       });
       return Promise.resolve();
     },

@@ -1,4 +1,5 @@
 import { Sidebar, type FilterType } from '../Sidebar.tsx';
+import { useAttempt } from '../../hooks/useAttempt.ts';
 import { useKeeperRouteState } from '../../hooks/useKeeperRouteState.ts';
 import { useReminderSummary, useTagMutations, useTags } from '../../hooks/useKeeperQuery.ts';
 
@@ -19,6 +20,7 @@ export function SidebarContainer({
   onSidebarClose,
   sidebarOpen,
 }: SidebarContainerProps) {
+  const attempt = useAttempt();
   const { data: allTags } = useTags();
   const { deleteTag, renameTag, updateTagIcon } = useTagMutations();
   const { data: reminderSummary = { unreadCount: 0 } } = useReminderSummary();
@@ -40,26 +42,20 @@ export function SidebarContainer({
       }}
       onRenameTag={(old, new_) => {
         const renamedActiveTag = activeFilter.type === 'tag' && activeFilter.tagName === old;
-        renameTag(old, new_).then(() => {
+        attempt(renameTag(old, new_).then(() => {
           if (renamedActiveTag) {
             navigateToFilter({ type: 'tag', tagId: activeFilter.tagId, tagName: new_ });
           }
-        }).catch((err: unknown) => {
-          console.error('Failed to rename tag:', err);
-        });
+        }));
       }}
       onDeleteTag={(id) => {
         if (activeFilter.type === 'tag' && activeFilter.tagId === id) {
           navigateToFilter({ type: 'all' });
         }
-        deleteTag(id).catch((err: unknown) => {
-          console.error('Failed to delete tag:', err);
-        });
+        attempt(deleteTag(id));
       }}
       onUpdateTagIcon={(id, icon) => {
-        updateTagIcon(id, icon).catch((err: unknown) => {
-          console.error('Failed to update tag icon:', err);
-        });
+        attempt(updateTagIcon(id, icon));
       }}
       onOpenSettings={() => {
         onOpenSettings();

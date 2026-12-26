@@ -21,7 +21,7 @@ function createChatViewClient(): LLMClient {
 
 function createChatViewKeeper(): KeeperClient {
   return {
-    notes: { list: vi.fn().mockResolvedValue([]) },
+    notes: { list: vi.fn().mockResolvedValue([]), get: vi.fn().mockResolvedValue(null) },
     tags: { list: vi.fn().mockResolvedValue([]) },
   } as unknown as KeeperClient;
 }
@@ -360,12 +360,15 @@ describe('App chat view', () => {
     ].join('\n')));
     const client = { ...createChatViewClient(), stream: streamMock };
 
-    renderChatView(client, createChatViewKeeper());
+    const keeper = createChatViewKeeper();
+    vi.spyOn(keeper.notes, 'get').mockResolvedValue(makeNote({ id: 'note-1', title: 'Launch plan', body: '' }));
+    renderChatView(client, keeper);
     const input = screen.getByPlaceholderText('Ask about your notes...');
     await user.type(input, 'Delete note 1');
     await user.click(screen.getByLabelText('Send message'));
 
     expect(await screen.findByRole('button', { name: 'Yes, delete' })).toBeInTheDocument();
+    expect(screen.getAllByText('Move “Launch plan” to trash?')[0]).toBeVisible();
     expect(input).toBeDisabled();
     expect(screen.getByLabelText('Send message')).toBeDisabled();
     expect(streamMock).toHaveBeenCalledOnce();

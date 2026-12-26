@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { tagOptions, tagDisplayIcon, type NoteId, type Tag } from '../db/types.ts';
+import { useAttempt } from '../hooks/useAttempt.ts';
 import { Icon } from './Icon.tsx';
 import styles from './TagApplier.module.css';
 
@@ -35,6 +36,7 @@ export function TagApplier({
   anchorRef,
   direction = 'up',
 }: TagApplierProps) {
+  const attempt = useAttempt();
   const [inputValue, setInputValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -111,7 +113,7 @@ export function TagApplier({
       e.preventDefault();
       const name = inputValue.trim();
       if (name === '') return;
-      void handleToggleTag(name).then(() => { setInputValue(''); });
+      attempt(handleToggleTag(name).then(() => { setInputValue(''); }));
     }
   };
 
@@ -149,7 +151,7 @@ export function TagApplier({
             <IndeterminateCheckbox
               checked={isApplied(tag.name) || isIndeterminate(tag.name)}
               indeterminate={isIndeterminate(tag.name)}
-              onChange={() => { void handleToggleTag(tag.name); }}
+              onChange={() => { attempt(handleToggleTag(tag.name)); }}
             />
             <Icon name={tagDisplayIcon(tag)} size={18} />
             <span className={styles.name}>{tag.name}</span>

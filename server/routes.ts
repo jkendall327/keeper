@@ -4,6 +4,7 @@ import type {
   KeeperDB,
   AutoTagRuleInput,
   CreateNoteInput,
+  DeletedTag,
   SetReminderInput,
   UpdateAppSettingsInput,
   UpdateNoteInput,
@@ -476,10 +477,18 @@ export function registerRoutes(
   app.delete<{ Params: { id: string } }>(
     "/api/tags/:id",
     async (req) => {
-      await db.deleteTag(Number(req.params.id));
-      return {};
+      const deleted = await db.deleteTag(Number(req.params.id));
+      // Completed TODOs keep their reminders quiet only while they are TODOs.
+      if (deleted !== null && isTodoTag(deleted)) reminderScheduler.scheduleChanged();
+      return { deleted };
     },
   );
+
+  app.post<{ Body: DeletedTag }>("/api/tags/undelete", async (req) => {
+    await db.restoreTag(req.body);
+    if (isTodoTag(req.body)) reminderScheduler.scheduleChanged();
+    return {};
+  });
 
   // ── Search & Views ─────────────────────────
 

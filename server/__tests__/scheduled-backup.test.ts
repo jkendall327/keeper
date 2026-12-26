@@ -16,7 +16,7 @@ const now = new Date("2026-06-15T03:00:00Z");
 const later = new Date("2026-06-16T03:00:00Z");
 beforeEach(async () => {
   test = await createFileBackedTestApp(true);
-  dir = dirname(test.mediaDir ?? "");
+  dir = dirname(test.mediaDir);
   output = join(dir, "encrypted");
   key = join(dir, "identity.txt");
   await initializeBackup(dir, key);

@@ -74,6 +74,15 @@ export function extractLinkMetadata(
   return extractLinkMetadataParts(html, requestedUrl, pageUrl).metadata;
 }
 
+// Parsing a megabyte of markup blocks every other request for over 100 ms.
+// Only look past the head when the image tags aren't there.
+function relevantHtml(html: string): string {
+  const imageTag = /(?:og|twitter):image/;
+  const body = html.search(/<body[\s>]/i);
+  const head = body === -1 ? html : html.slice(0, body);
+  return imageTag.test(head) || !imageTag.test(html) ? head : html;
+}
+
 function extractLinkMetadataParts(
   html: string,
   requestedUrl: string,
@@ -82,7 +91,7 @@ function extractLinkMetadataParts(
   metadata: LinkMetadataFetchResult;
   imageCandidates: string[];
 } {
-  const $ = load(html);
+  const $ = load(relevantHtml(html));
   const meta = (key: string) =>
     $(`meta[property="${key}"], meta[name="${key}"]`).first().attr("content");
 
@@ -113,10 +122,6 @@ function extractLinkMetadataParts(
     },
     imageCandidates,
   };
-}
-
-export function extractOgImage(html: string, pageUrl: string): string | null {
-  return extractLinkMetadata(html, pageUrl).image_url ?? null;
 }
 
 async function firstPublicImageUrl(candidates: string[]): Promise<string | null> {
@@ -157,17 +162,18 @@ async function extractValidatedLinkMetadata(
   };
 }
 
-async function readLimitedText(response: Response): Promise<string> {
-  const contentLength = Number(response.headers.get("content-length"));
-  if (contentLength > MAX_HTML_BYTES) {
-    throw new Error("Preview response is too large");
+// Metadata sits near the top. Drop the rest of a long page without buffering it.
+async function readLimitedText(body: ReadableStream<Uint8Array> | null): Promise<string> {
+  if (body === null) return "";
+  const decoder = new TextDecoder();
+  let text = "";
+  let remaining = MAX_HTML_BYTES;
+  for await (const chunk of body) {
+    text += decoder.decode(chunk.subarray(0, remaining), { stream: true });
+    remaining -= chunk.length;
+    if (remaining <= 0) break;
   }
-
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength > MAX_HTML_BYTES) {
-    throw new Error("Preview response is too large");
-  }
-  return new TextDecoder().decode(bytes);
+  return text;
 }
 
 function isRedirect(response: Response): boolean {
@@ -193,6 +199,7 @@ async function fetchPublicHtmlUrl(url: URL): Promise<{ response: Response; pageU
       return { response, pageUrl: response.url !== "" ? response.url : currentUrl.toString() };
     }
 
+    await response.body?.cancel();
     const location = response.headers.get("location");
     if (location === null || location.trim() === "") {
       throw new Error("Preview redirect is missing a Location header");
@@ -209,15 +216,17 @@ export async function fetchLinkMetadata(url: string): Promise<LinkMetadataFetchR
     const pageUrl = new URL(url);
     const { response, pageUrl: finalPageUrl } = await fetchPublicHtmlUrl(pageUrl);
     if (!response.ok) {
+      await response.body?.cancel();
       return { url, status: "error", image_url: null, failure_reason: `HTTP ${String(response.status)}` };
     }
 
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().includes("text/html")) {
+      await response.body?.cancel();
       return { url, status: "missing", image_url: null };
     }
 
-    const html = await readLimitedText(response);
+    const html = await readLimitedText(response.body);
     return await extractValidatedLinkMetadata(html, url, finalPageUrl);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to fetch link metadata";

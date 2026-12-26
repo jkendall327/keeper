@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { extractLinkMetadata, extractOgImage, fetchLinkMetadata } from '../link-preview.ts';
+import { extractLinkMetadata, fetchLinkMetadata } from '../link-preview.ts';
 
 const lookupMock = vi.hoisted(() => vi.fn());
 
@@ -15,7 +15,7 @@ afterEach(() => {
   lookupMock.mockReset();
 });
 
-describe('extractOgImage', () => {
+describe('extractLinkMetadata', () => {
   it('extracts and resolves og:image content', () => {
     const html = `
       <html>
@@ -26,20 +26,20 @@ describe('extractOgImage', () => {
       </html>
     `;
 
-    expect(extractOgImage(html, 'https://example.com/posts/1')).toBe(
+    expect(extractLinkMetadata(html, 'https://example.com/posts/1').image_url).toBe(
       'https://example.com/images/preview.jpg?x=1&y=2',
     );
   });
 
   it('handles attributes in either order', () => {
     const html = '<meta content="https://cdn.example.com/a.webp" property="og:image">';
-    expect(extractOgImage(html, 'https://example.com')).toBe(
+    expect(extractLinkMetadata(html, 'https://example.com').image_url).toBe(
       'https://cdn.example.com/a.webp',
     );
   });
 
   it('ignores pages without og:image', () => {
-    expect(extractOgImage('<meta property="og:title" content="Example">', 'https://example.com')).toBe(null);
+    expect(extractLinkMetadata('<meta property="og:title" content="Example">', 'https://example.com').image_url).toBe(null);
   });
 
   it.each([
@@ -58,7 +58,7 @@ describe('extractOgImage', () => {
       status: 'missing',
       image_url: null,
     });
-    expect(extractOgImage(html, 'https://example.com/post/1')).toBe(null);
+    expect(extractLinkMetadata(html, 'https://example.com/post/1').image_url).toBe(null);
   });
 
   it('falls back from unsafe Open Graph image URLs to safe Twitter images', () => {
@@ -278,5 +278,39 @@ describe('fetchLinkMetadata', () => {
       image_url: 'http://93.184.216.34/public.jpg',
     });
     expect(lookupMock).toHaveBeenCalledWith('assets.example.test', { all: true, verbatim: true });
+  });
+
+  it('reads only the start of an endless page', async () => {
+    const cancel = vi.fn();
+    let chunks = 0;
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (++chunks > 200) throw new Error('Kept reading');
+        controller.enqueue(encoder.encode(chunks === 1
+          ? '<meta property="og:image" content="/a.jpg">'
+          : ' '.repeat(64 * 1024)));
+      },
+      cancel,
+    });
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(body, { headers: { 'content-type': 'text/html' } }))));
+    expect(await fetchLinkMetadata('http://93.184.216.34/')).toMatchObject({
+      status: 'found', image_url: 'http://93.184.216.34/a.jpg',
+    });
+    expect(chunks).toBeLessThan(30);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([[500, 'text/html'], [200, 'video/mp4']])('closes a %s %s response without reading it', async (status, type) => {
+    const cancel = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(
+      new Response(new ReadableStream({ cancel }), { status, headers: { 'content-type': type } }))));
+    await fetchLinkMetadata('http://93.184.216.34/');
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('finds image tags that a page puts in its body', () => {
+    const html = '<head><title>T</title></head><body><meta property="og:image" content="/a.jpg"></body>';
+    expect(extractLinkMetadata(html, 'https://a.example/')).toMatchObject({ title: 'T', image_url: 'https://a.example/a.jpg' });
   });
 });

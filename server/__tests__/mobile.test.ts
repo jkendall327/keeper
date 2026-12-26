@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createMobileServer, registerMobileRoutes } from "../mobile.ts";
-import { createTestApp, multipartBody, type TestApp } from "./test-app.ts";
+import { createTestApp, createTestDir, multipartBody, type TestApp } from "./test-app.ts";
 import { toNoteId } from "../../src/db/types.ts";
 
 const key = "fixture-android-test-key";
@@ -17,7 +16,7 @@ let test: TestApp;
 let app: Awaited<ReturnType<typeof createMobileServer>>;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "mobile-"));
+  dir = createTestDir();
   await writeFile(join(dir, "key"), key);
   await writeFile(join(dir, "apk"), "installer");
   test = await createTestApp();

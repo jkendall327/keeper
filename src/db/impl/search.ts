@@ -2,9 +2,18 @@ import type { KeeperDB, SearchOptions, SearchResult } from "../types.ts";
 import { hasFilters } from "../../search-filters.ts";
 import { duplicateJoin, duplicateOrder } from "./smart-views.ts";
 import type { KeeperDBContext } from "./context.ts";
+import { rowNumber, rowToNote } from "./rows.ts";
+
+// Quote every word so FTS5 operators are searched for literally. The word being
+// typed matches as a prefix. FTS5 ends its query at a NUL.
+function prepareFts5Query(input: string): string {
+  const words = input.replaceAll("\0", " ").split(/\s+/).filter(word => word !== "");
+  if (words.length === 0) return "";
+  return words.map(word => `"${word.replaceAll('"', '""')}"`).join(" ") + "*";
+}
 
 export function createSearchMethods(ctx: KeeperDBContext): Pick<KeeperDB, "search"> {
-  const { db, prepareFts5Query, rowNumber, rowToNote, withTagsBatch } = ctx;
+  const { db, withTagsBatch } = ctx;
 
   return {
     search(query: string, options: SearchOptions = {}): Promise<SearchResult[]> {

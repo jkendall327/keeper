@@ -20,12 +20,10 @@ export function createKeeperDB(deps: KeeperDBDeps): KeeperDB {
   migrate(deps.db);
 
   const ctx = createKeeperDBContext(deps);
-  const notes = createNoteMethods(ctx);
-
   return {
-    ...notes,
+    ...createNoteMethods(ctx),
     ...createTodoMethods(ctx),
-    ...createTagMethods(ctx, notes.getNote),
+    ...createTagMethods(ctx),
     ...createSearchMethods(ctx),
     ...createTrashMethods(ctx),
     ...createSmartViewMethods(ctx),

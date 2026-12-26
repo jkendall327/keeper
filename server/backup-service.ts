@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import {
+  access,
   link,
   mkdir,
   mkdtemp,
@@ -81,23 +82,30 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
 
         // UUID media are immutable. Publish missing files before the atomic DB swap.
         // A failed restore must never unlink a file used by the old database.
-        for (const file of files) {
-          const destination = join(mediaDir, file);
-          if (!full) {
-            await readFile(destination).catch(() => { throw new Error("This database-only backup needs media missing from this computer"); });
-            continue;
-          }
-          const source = join(tempDir, "media", file);
-          try {
-            await link(source, destination);
-          } catch (err) {
-            if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-            if (!(await readFile(source)).equals(await readFile(destination))) {
-              throw new Error("Existing media differs from the backup. Restore into an empty Keeper directory.", { cause: err });
+        const published: string[] = [];
+        try {
+          for (const file of files) {
+            const destination = join(mediaDir, file);
+            if (!full) {
+              await access(destination).catch(() => { throw new Error("This database-only backup needs media missing from this computer"); });
+              continue;
+            }
+            const source = join(tempDir, "media", file);
+            try {
+              await link(source, destination);
+              published.push(destination);
+            } catch (err) {
+              if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+              if (!(await readFile(source)).equals(await readFile(destination))) {
+                throw new Error("Existing media differs from the backup. Restore into an empty Keeper directory.", { cause: err });
+              }
             }
           }
+          await db.replaceDatabase(database);
+        } catch (error) {
+          for (const file of published) await unlink(file).catch(() => undefined);
+          throw error;
         }
-        await db.replaceDatabase(database);
         if (full) {
           for (const file of previous) {
             if (!files.has(file)) await unlink(join(mediaDir, file)).catch(() => undefined);
@@ -236,7 +244,7 @@ export async function stageRestore(archive: Buffer, directory: string, pauseMobi
     for (const file of files) {
       const contents = entries.get(`media/${file}`);
       if (contents === undefined) throw new Error("Backup is missing a media file");
-      await writeFile(join(directory, "media", file), contents, { flag: "wx", mode: 0o600 });
+      await writeFile(join(directory, "media", file), contents, { flag: "wx", mode: 0o600, flush: true });
     }
   }
   const adapter = createSqliteAdapter(database);

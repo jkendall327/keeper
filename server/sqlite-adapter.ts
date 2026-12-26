@@ -8,32 +8,40 @@ export interface ServerSqliteAdapter extends SqliteDb {
   close(): void;
 }
 
+// Search builds a few statements per combination of filters. Everything else is fixed.
+const MAX_STATEMENTS = 200;
+
 export function createSqliteAdapter(filePath: string): ServerSqliteAdapter {
   let db = openDatabase(filePath);
+  const statements = new Map<string, Database.Statement<SqlValue[], SqlRow>>();
 
   function reopen() {
+    statements.clear();
     db = openDatabase(filePath);
   }
 
+  function prepare(sql: string) {
+    let statement = statements.get(sql);
+    if (statement === undefined) {
+      if (statements.size >= MAX_STATEMENTS) statements.clear();
+      statement = db.prepare<SqlValue[], SqlRow>(sql);
+      statements.set(sql, statement);
+    }
+    return statement;
+  }
+
   return {
-    run(sql: string, bind?: SqlValue[]) {
-      if (bind !== undefined && bind.length > 0) {
-        db.prepare(sql).run(...bind);
-      } else {
-        db.exec(sql);
-      }
+    run(sql: string, bind: SqlValue[] = []) {
+      prepare(sql).run(...bind);
     },
 
-    query(sql: string, bind?: SqlValue[]): SqlRow[] {
-      const stmt = db.prepare(sql);
-      const rows =
-        bind !== undefined && bind.length > 0
-          ? stmt.all(...bind)
-          : stmt.all();
-      return rows as SqlRow[];
+    query(sql: string, bind: SqlValue[] = []): SqlRow[] {
+      return prepare(sql).all(...bind);
     },
 
     execRaw(sql: string) {
+      // This may change the schema under a prepared SELECT *.
+      statements.clear();
       db.exec(sql);
     },
 
@@ -79,5 +87,8 @@ function openDatabase(filePath: string): Database.Database {
   const db = new Database(filePath);
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
+  // In WAL mode better-sqlite3 defaults to NORMAL, where losing power can undo
+  // a commit. The phone drops its copy of a note as soon as we acknowledge it.
+  db.pragma("synchronous = FULL");
   return db;
 }

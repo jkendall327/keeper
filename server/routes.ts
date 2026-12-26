@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type {
   KeeperDB,
@@ -18,6 +19,22 @@ import { validateSearch } from "../src/search-filters.ts";
 import { registerMobileRoutes } from "./mobile.ts";
 import { createReminderScheduler } from "./reminder-scheduler.ts";
 
+// Keeper has no login. It relies on being reachable only from this computer or
+// through a private HTTPS address. Any web page can still make the browser send
+// requests here, either directly or by pointing its own domain at 127.0.0.1.
+function isTrustedRequest(req: FastifyRequest): boolean {
+  // Browsers add this only for HTTPS and localhost, and pages can't fake it. A
+  // domain pointed at 127.0.0.1 has no certificate, so it never carries one.
+  // A bare address, such as the dev server's on the LAN, can't be repointed.
+  const site = req.headers["sec-fetch-site"];
+  if (site === undefined && isIP(req.hostname.replace(/^\[|\]$/g, "")) === 0 &&
+      !/^(localhost|.+\.localhost|.+\.ts\.net)$/i.test(req.hostname)) return false;
+  // Other pages can't read a response, but these take effect without one.
+  const changes = (req.method !== "GET" && req.method !== "HEAD") || req.routeOptions.url === "/api/backup";
+  const extension = /^[a-z-]+-extension:/.test(req.headers.origin ?? "");
+  return !changes || extension || site !== "cross-site";
+}
+
 export function registerRoutes(
   app: FastifyInstance,
   db: KeeperDB,
@@ -26,6 +43,9 @@ export function registerRoutes(
   system?: SystemStatusService,
   mobile?: FastifyInstance,
 ): void {
+  app.addHook("onRequest", async (req, reply) => {
+    if (!isTrustedRequest(req)) return reply.code(403).send({ error: "Request not allowed from this site" });
+  });
   const { broadcast, registerEventRoutes } = createEventBroadcaster();
   const linkMetadataQueue = createLinkMetadataQueue({
     db,
@@ -93,6 +113,12 @@ export function registerRoutes(
 
   app.post<{ Body: CreateNoteInput }>("/api/notes", async (req, reply) => {
     const staged: StagedMedia[] = [];
+    const discard = () => Promise.all(staged.splice(0).map(file => file.discard()));
+    // Clean up before replying, so a rejected upload never leaves files behind.
+    const reject = async (code: number, error: string) => {
+      await discard();
+      return reply.code(code).send({ error });
+    };
     const isExtensionNote = req.headers["x-keeper-source"] === "extension";
     let note;
     try {
@@ -108,21 +134,21 @@ export function registerRoutes(
           const data = await part.toBuffer();
           size += data.length;
           if (size > MAX_IMAGE_BYTES || part.file.truncated) {
-            return await reply.code(413).send({ error: "Images exceed 50 MB" });
+            return await reject(413, "Images exceed 50 MB");
           }
           if (part.fieldname !== "image" || !IMAGE_TYPES.includes(part.mimetype) || data.length === 0) {
-            return await reply.code(400).send({ error: "Invalid image" });
+            return await reject(400, "Invalid image");
           }
           staged.push(await media.stageImage(part.mimetype, data));
         }
         if (fields === undefined || staged.length === 0) {
-          return await reply.code(400).send({ error: "Missing note or image" });
+          return await reject(400, "Missing note or image");
         }
         try {
           input = JSON.parse(fields) as CreateNoteInput;
-          if (typeof input.body !== "string") return await reply.code(400).send({ error: "Invalid note" });
+          if (typeof input.body !== "string") return await reject(400, "Invalid note");
         } catch {
-          return await reply.code(400).send({ error: "Invalid note" });
+          return await reject(400, "Invalid note");
         }
       }
       if (isExtensionNote && input.title !== undefined) {
@@ -131,11 +157,11 @@ export function registerRoutes(
       }
       note = await db.createNote(input, staged.map(file => file.image));
     } catch (error) {
-      if (error instanceof SightConflict) return await reply.code(409).send({ error: error.message });
+      if (error instanceof SightConflict) return await reject(409, error.message);
       throw error;
     } finally {
       // Slot conflicts, invalid later files and failed writes must leave no attachments behind.
-      if (note === undefined) await Promise.all(staged.map(file => file.discard()));
+      if (note === undefined) await discard();
     }
     const sourceId = req.headers["x-keeper-source-id"];
     broadcast(

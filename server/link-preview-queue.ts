@@ -61,14 +61,22 @@ export function createLinkMetadataQueue(params: {
   }
 
   return {
+    // The note is already saved. A failure here must not reject and stop the server.
     async enqueueFromBody(body: string): Promise<void> {
-      const count = await db.enqueueLinkMetadataJobsForUrls(extractUrls(body));
-      if (count > 0) schedule();
+      try {
+        await db.enqueueLinkMetadataJobsForUrls(extractUrls(body));
+      } catch (error) {
+        log.warn({ error }, "Failed to queue link metadata");
+      }
     },
 
     async start(): Promise<void> {
       stopped = false;
-      await db.enqueueMissingLinkMetadataJobs();
+      try {
+        await db.enqueueMissingLinkMetadataJobs();
+      } catch (error) {
+        log.warn({ error }, "Failed to queue missing link metadata");
+      }
       schedule();
     },
 

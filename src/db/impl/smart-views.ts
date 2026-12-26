@@ -1,5 +1,6 @@
 import type { KeeperDB, NoteWithTags } from "../types.ts";
 import type { KeeperDBContext } from "./context.ts";
+import { rowString, rowToNote } from "./rows.ts";
 
 export const duplicateJoin = `JOIN (
   SELECT body, MAX(updated_at) AS group_updated_at
@@ -11,7 +12,7 @@ export function createSmartViewMethods(ctx: KeeperDBContext): Pick<
   KeeperDB,
   "getUntaggedNotes" | "getLinkedNotes" | "getDuplicateNotes" | "deduplicateNotes" | "getNotesForTag" | "getArchivedNotes"
 > {
-  const { db, rowToNote, withTagsBatch } = ctx;
+  const { db, withTagsBatch } = ctx;
 
   return {
     getUntaggedNotes(): Promise<NoteWithTags[]> {
@@ -37,20 +38,22 @@ export function createSmartViewMethods(ctx: KeeperDBContext): Pick<
         // Rank entire groups once, so groups of three or more keep one survivor.
         const rows = db.query(
           `SELECT id, FIRST_VALUE(id) OVER (
-             PARTITION BY body ORDER BY created_at ASC, RANDOM()
+             PARTITION BY body ORDER BY created_at ASC, rowid ASC
            ) AS canonical_id
            FROM notes WHERE trashed = 0`,
         );
         let removed = 0;
         for (const row of rows) {
-          const id = ctx.rowString(row, "id");
-          const canonicalId = ctx.rowString(row, "canonical_id");
+          const id = rowString(row, "id");
+          const canonicalId = rowString(row, "canonical_id");
           if (id === canonicalId) continue;
           db.run(
             `INSERT OR IGNORE INTO note_tags (note_id, tag_id)
              SELECT ?, tag_id FROM note_tags WHERE note_id = ?`,
             [canonicalId, id],
           );
+          // Trashed notes don't surface reminders. Keep one going on the survivor.
+          db.run("UPDATE OR IGNORE reminders SET note_id = ? WHERE note_id = ?", [canonicalId, id]);
           db.run("UPDATE notes SET trashed = 1 WHERE id = ?", [id]);
           removed++;
         }

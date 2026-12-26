@@ -71,4 +71,35 @@ describe('reminder scheduler', () => {
     expect(surfaceDueReminders).toHaveBeenCalledTimes(2);
     scheduler.stop();
   });
+
+  it.each(['stop', 'scheduleChanged'] as const)('leaves no extra timer when %s arrives during a check', async (method) => {
+    vi.useFakeTimers();
+    let finish: ((due: number | null) => void) | undefined;
+    const db = {
+      surfaceDueReminders: vi.fn(() => Promise.resolve(0)),
+      getNextReminderDueAt: vi.fn(() => new Promise<number | null>((resolve) => { finish = resolve; })),
+    } as unknown as KeeperDB;
+    const scheduler = createReminderScheduler({ db, log: { warn: vi.fn() } as never, broadcast: vi.fn(), now: () => 1_000 });
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+    scheduler[method]();
+    finish?.(null);
+    await vi.advanceTimersByTimeAsync(0);
+    finish?.(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(method === 'stop' ? 0 : 1);
+    scheduler.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps checking after a database error', async () => {
+    vi.useFakeTimers();
+    const surfaceDueReminders = vi.fn(() => Promise.resolve(0)).mockRejectedValueOnce(new Error('locked'));
+    const db = { surfaceDueReminders, getNextReminderDueAt: () => Promise.resolve(null) } as unknown as KeeperDB;
+    const scheduler = createReminderScheduler({ db, log: { warn: vi.fn() } as never, broadcast: vi.fn() });
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(surfaceDueReminders).toHaveBeenCalledTimes(2);
+    scheduler.stop();
+  });
 });

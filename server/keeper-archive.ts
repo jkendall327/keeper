@@ -1,3 +1,5 @@
+import { crc32 } from "node:zlib";
+
 export interface ArchiveEntry {
   path: string;
   data: Buffer;
@@ -6,13 +8,12 @@ export interface ArchiveEntry {
 interface CentralDirectoryEntry {
   path: string;
   data: Buffer;
-  crc32: number;
+  checksum: number;
   localHeaderOffset: number;
 }
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const crcTable = makeCrcTable();
 
 export function createKeeperArchive(entries: ArchiveEntry[]): Buffer {
   const localParts: Buffer[] = [];
@@ -22,7 +23,7 @@ export function createKeeperArchive(entries: ArchiveEntry[]): Buffer {
   for (const entry of entries) {
     assertArchivePath(entry.path);
     const pathBuffer = Buffer.from(encoder.encode(entry.path));
-    const crc32 = calculateCrc32(entry.data);
+    const checksum = crc32(entry.data);
     const localHeader = Buffer.alloc(30);
     localHeader.writeUInt32LE(0x04034b50, 0);
     localHeader.writeUInt16LE(20, 4);
@@ -30,7 +31,7 @@ export function createKeeperArchive(entries: ArchiveEntry[]): Buffer {
     localHeader.writeUInt16LE(0, 8);
     localHeader.writeUInt16LE(0, 10);
     localHeader.writeUInt16LE(0, 12);
-    localHeader.writeUInt32LE(crc32, 14);
+    localHeader.writeUInt32LE(checksum, 14);
     localHeader.writeUInt32LE(entry.data.byteLength, 18);
     localHeader.writeUInt32LE(entry.data.byteLength, 22);
     localHeader.writeUInt16LE(pathBuffer.byteLength, 26);
@@ -40,7 +41,7 @@ export function createKeeperArchive(entries: ArchiveEntry[]): Buffer {
     centralEntries.push({
       path: entry.path,
       data: entry.data,
-      crc32,
+      checksum,
       localHeaderOffset: offset,
     });
     offset += localHeader.byteLength + pathBuffer.byteLength + entry.data.byteLength;
@@ -58,7 +59,7 @@ export function createKeeperArchive(entries: ArchiveEntry[]): Buffer {
     centralHeader.writeUInt16LE(0, 10);
     centralHeader.writeUInt16LE(0, 12);
     centralHeader.writeUInt16LE(0, 14);
-    centralHeader.writeUInt32LE(entry.crc32, 16);
+    centralHeader.writeUInt32LE(entry.checksum, 16);
     centralHeader.writeUInt32LE(entry.data.byteLength, 20);
     centralHeader.writeUInt32LE(entry.data.byteLength, 24);
     centralHeader.writeUInt16LE(pathBuffer.byteLength, 28);
@@ -107,7 +108,7 @@ export function readKeeperArchive(buffer: Buffer): Map<string, Buffer> {
       throw new Error("Backup archive uses unsupported compression");
     }
 
-    const crc32 = buffer.readUInt32LE(offset + 16);
+    const checksum = buffer.readUInt32LE(offset + 16);
     const compressedSize = buffer.readUInt32LE(offset + 20);
     const uncompressedSize = buffer.readUInt32LE(offset + 24);
     if (compressedSize !== uncompressedSize) {
@@ -130,7 +131,7 @@ export function readKeeperArchive(buffer: Buffer): Map<string, Buffer> {
     const dataStart = localHeaderOffset + 30 + localNameLength + localExtraLength;
     const data = buffer.subarray(dataStart, dataStart + compressedSize);
     if (entries.has(path) || dataStart + compressedSize > centralOffset) throw new Error("Invalid backup archive entry");
-    if (calculateCrc32(data) !== crc32) {
+    if (crc32(data) !== checksum) {
       throw new Error(`Backup archive entry ${path} failed checksum validation`);
     }
 
@@ -158,24 +159,4 @@ function findEndOfCentralDirectory(buffer: Buffer): number {
     if (buffer.readUInt32LE(offset) === 0x06054b50) return offset;
   }
   return -1;
-}
-
-function calculateCrc32(buffer: Buffer): number {
-  let crc = 0xffffffff;
-  for (const byte of buffer) {
-    crc = (crc >>> 8) ^ (crcTable[(crc ^ byte) & 0xff] ?? 0);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function makeCrcTable(): number[] {
-  const table: number[] = [];
-  for (let i = 0; i < 256; i++) {
-    let crc = i;
-    for (let bit = 0; bit < 8; bit++) {
-      crc = (crc & 1) === 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
-    }
-    table.push(crc >>> 0);
-  }
-  return table;
 }

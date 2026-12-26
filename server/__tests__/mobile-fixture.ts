@@ -5,7 +5,6 @@ import { createFileBackedTestApp } from "./test-app.ts";
 import { createMobileServer, registerMobileRoutes } from "../mobile.ts";
 
 const test = await createFileBackedTestApp();
-if (test.mediaDir === undefined) throw new Error("Expected disposable media directory");
 const file = join(test.mediaDir, "fixture.key");
 await writeFile(file, "android-integration-test-key");
 const mobile = await createMobileServer(file);

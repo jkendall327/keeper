@@ -7,7 +7,8 @@ import type {
 } from "../types.ts";
 import { toNoteId } from "../types.ts";
 import type { SqlRow } from "../sqlite-db.ts";
-import type { KeeperDBContext } from "./context.ts";
+import { ID_LIST, type KeeperDBContext } from "./context.ts";
+import { rowNullableNumber, rowNumber, rowString, rowToNote } from "./rows.ts";
 
 // Preserve reminder details for Undo, but keep completed tasks quiet.
 const REMINDABLE = "n.trashed = 0 AND n.archived_before_completion IS NULL";
@@ -25,26 +26,17 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
   | "acknowledgeDueReminders"
   | "getNextReminderDueAt"
 > {
-  const { db, generateId, now, rowNumber, rowString, rowToNote, withTagsBatch } = ctx;
+  const { db, generateId, now, withTagsBatch } = ctx;
 
-  function nullableNumber(row: SqlRow, key: string): number | null {
-    const value = row[key];
-    if (value === null) return null;
-    if (typeof value !== "number" || !Number.isFinite(value)) {
-      throw new Error(`Expected ${key} to be a number or null`);
-    }
-    return value;
-  }
-
-  function rowToReminder(row: Parameters<typeof rowString>[0]): Reminder {
+  function rowToReminder(row: SqlRow): Reminder {
     return {
       id: rowString(row, "id"),
       note_id: toNoteId(rowString(row, "note_id")),
       due_at_utc_ms: rowNumber(row, "due_at_utc_ms"),
       scheduled_time_zone: rowString(row, "scheduled_time_zone"),
       scheduled_local: rowString(row, "scheduled_local"),
-      surfaced_at_utc_ms: nullableNumber(row, "surfaced_at_utc_ms"),
-      acknowledged_at_utc_ms: nullableNumber(row, "acknowledged_at_utc_ms"),
+      surfaced_at_utc_ms: rowNullableNumber(row, "surfaced_at_utc_ms"),
+      acknowledged_at_utc_ms: rowNullableNumber(row, "acknowledged_at_utc_ms"),
       created_at: rowString(row, "created_at"),
       updated_at: rowString(row, "updated_at"),
     };
@@ -105,13 +97,9 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
            CASE WHEN r.surfaced_at_utc_ms IS NULL THEN r.due_at_utc_ms END ASC,
            r.due_at_utc_ms DESC`,
       );
-      if (reminderRows.length === 0) return Promise.resolve([]);
-
-      const noteIds = reminderRows.map((row) => rowString(row, "note_id"));
-      const placeholders = noteIds.map(() => "?").join(",");
       const noteRows = db.query(
-        `SELECT * FROM notes WHERE id IN (${placeholders})`,
-        noteIds,
+        `SELECT * FROM notes WHERE id IN ${ID_LIST}`,
+        [JSON.stringify(reminderRows.map((row) => rowString(row, "note_id")))],
       );
       const notesById = new Map(
         withTagsBatch(noteRows.map(rowToNote)).map((note) => [note.id, note]),
@@ -178,65 +166,36 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
       if (!Number.isSafeInteger(currentTimeUtcMs)) {
         throw new Error("Current time must be a valid UTC timestamp");
       }
-      const surfacedCount = db.transaction(() => {
-        const countRow = db.query(
-          `SELECT COUNT(*) AS count
-           FROM reminders r
-           JOIN notes n ON n.id = r.note_id
-           WHERE ${REMINDABLE}
-             AND r.surfaced_at_utc_ms IS NULL
-             AND r.due_at_utc_ms <= ?`,
-          [currentTimeUtcMs],
-        )[0];
-        const count = countRow === undefined ? 0 : rowNumber(countRow, "count");
-        if (count > 0) {
-          db.run(
-            `UPDATE reminders
-             SET surfaced_at_utc_ms = ?
-             WHERE surfaced_at_utc_ms IS NULL
-               AND due_at_utc_ms <= ?
-               AND EXISTS (
-                 SELECT 1 FROM notes n
-                 WHERE n.id = reminders.note_id AND ${REMINDABLE}
-               )`,
-            [currentTimeUtcMs, currentTimeUtcMs],
-          );
-        }
-        return count;
-      });
-      return Promise.resolve(surfacedCount);
+      return Promise.resolve(db.query(
+        `UPDATE reminders
+         SET surfaced_at_utc_ms = ?
+         WHERE surfaced_at_utc_ms IS NULL
+           AND due_at_utc_ms <= ?
+           AND EXISTS (
+             SELECT 1 FROM notes n
+             WHERE n.id = reminders.note_id AND ${REMINDABLE}
+           )
+         RETURNING id`,
+        [currentTimeUtcMs, currentTimeUtcMs],
+      ).length);
     },
 
     acknowledgeDueReminders(currentTimeUtcMs) {
       if (!Number.isSafeInteger(currentTimeUtcMs)) {
         throw new Error("Current time must be a valid UTC timestamp");
       }
-      const acknowledgedCount = db.transaction(() => {
-        const countRow = db.query(
-          `SELECT COUNT(*) AS count
-           FROM reminders r
-           JOIN notes n ON n.id = r.note_id
-           WHERE ${REMINDABLE}
-             AND r.surfaced_at_utc_ms IS NOT NULL
-             AND r.acknowledged_at_utc_ms IS NULL`,
-        )[0];
-        const count = countRow === undefined ? 0 : rowNumber(countRow, "count");
-        if (count > 0) {
-          db.run(
-            `UPDATE reminders
-             SET acknowledged_at_utc_ms = ?
-             WHERE surfaced_at_utc_ms IS NOT NULL
-               AND acknowledged_at_utc_ms IS NULL
-               AND EXISTS (
-                 SELECT 1 FROM notes n
-                 WHERE n.id = reminders.note_id AND ${REMINDABLE}
-               )`,
-            [currentTimeUtcMs],
-          );
-        }
-        return count;
-      });
-      return Promise.resolve(acknowledgedCount);
+      return Promise.resolve(db.query(
+        `UPDATE reminders
+         SET acknowledged_at_utc_ms = ?
+         WHERE surfaced_at_utc_ms IS NOT NULL
+           AND acknowledged_at_utc_ms IS NULL
+           AND EXISTS (
+             SELECT 1 FROM notes n
+             WHERE n.id = reminders.note_id AND ${REMINDABLE}
+           )
+         RETURNING id`,
+        [currentTimeUtcMs],
+      ).length);
     },
 
     getNextReminderDueAt() {
@@ -247,7 +206,7 @@ export function createReminderMethods(ctx: KeeperDBContext): Pick<
          WHERE ${REMINDABLE} AND r.surfaced_at_utc_ms IS NULL`,
       )[0];
       if (row === undefined) return Promise.resolve(null);
-      return Promise.resolve(nullableNumber(row, "due_at_utc_ms"));
+      return Promise.resolve(rowNullableNumber(row, "due_at_utc_ms"));
     },
   };
 }

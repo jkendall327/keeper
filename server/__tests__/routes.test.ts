@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { access, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { access, mkdir, readdir, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { describe, it, expect, afterEach } from "vitest";
 import { createFileBackedTestApp, createTestApp, multipartBody, type TestApp } from "./test-app.ts";
 import type { LightMyRequestResponse } from "fastify";
@@ -341,7 +341,6 @@ describe("Fastify API routes", () => {
   it("cleans up uploaded images on a sight conflict and commits them with a replacement", async () => {
     current = await createFileBackedTestApp();
     const { app, db, mediaDir } = current;
-    if (mediaDir === undefined) throw new Error("Missing media dir");
     const replace = await db.createNote({ body: "old", inSight: true });
     for (let i = 0; i < 4; i++) await db.createNote({ body: String(i), inSight: true });
     const upload = (replaceSightId?: string) => {
@@ -381,29 +380,28 @@ describe("Fastify API routes", () => {
     });
     expect(uploaded.statusCode).toBe(200);
     expect(parseJson(uploaded) as { id: string; note_id: string; mime_type: string }).toMatchObject({
-      id: "media-1",
       note_id: "test-id-1",
       mime_type: "image/png",
     });
+    const url = "/api/media/" + (parseJson(uploaded) as { id: string }).id;
 
     const listed = await app.inject({ method: "GET", url: "/api/notes/test-id-1/media" });
     expect(parseJson(listed) as unknown[]).toHaveLength(1);
 
-    const served = await app.inject({ method: "GET", url: "/api/media/media-1" });
+    const served = await app.inject({ method: "GET", url });
     expect(served.statusCode).toBe(200);
     expect(served.headers["content-type"]).toBe("image/png");
     expect(served.body).toBe("png-bytes");
 
-    const deleted = await app.inject({ method: "DELETE", url: "/api/media/media-1" });
+    const deleted = await app.inject({ method: "DELETE", url });
     expect(deleted.statusCode).toBe(200);
-    const missing = await app.inject({ method: "GET", url: "/api/media/media-1" });
+    const missing = await app.inject({ method: "GET", url });
     expect(missing.statusCode).toBe(404);
   });
 
   it("deletes media files when bulk permanently deleting notes", async () => {
     current = await createFileBackedTestApp();
     const { app, mediaDir } = current;
-    if (mediaDir === undefined) throw new Error("Expected file-backed media directory");
 
     await app.inject({ method: "POST", url: "/api/notes", payload: { body: "media note one" } });
     await app.inject({ method: "POST", url: "/api/notes", payload: { body: "media note two" } });
@@ -515,10 +513,10 @@ describe("Fastify API routes", () => {
     }).toMatchObject({
       status: "ok",
       paths: {
-        dataDir: expect.stringContaining("keeper-test-data-") as string,
-        mediaDir: expect.stringContaining("media") as string,
-        backupDir: expect.stringContaining("backups") as string,
-        databasePath: expect.stringContaining("keeper.sqlite3") as string,
+        dataDir: dirname(current.mediaDir),
+        mediaDir: current.mediaDir,
+        backupDir: join(dirname(current.mediaDir), "backups"),
+        databasePath: join(dirname(current.mediaDir), "keeper.sqlite3"),
       },
       database: {
         migrationState: "current",
@@ -573,5 +571,76 @@ describe("Fastify API routes", () => {
     const served = await app.inject({ method: "GET", url: `/api/media/${mediaId}` });
     expect(served.statusCode).toBe(200);
     expect(served.body).toBe("original-bytes");
+  });
+
+  it("keeps an attachment while another note still shows it", async () => {
+    current = await createFileBackedTestApp();
+    const { app, db } = current;
+    const original = await db.createNote({ body: "photo" });
+    const image = await db.storeMedia({ noteId: original.id, mimeType: "image/png", data: new Uint8Array([1, 2]).buffer });
+    const other = await db.storeMedia({ noteId: original.id, mimeType: "image/png", data: new Uint8Array([3]).buffer });
+    const copy = await db.createNote({ body: `copy ![Image](media://${image.id})` });
+    const discarded = await db.createNote({ body: `![Image](media://${image.id})` });
+    await db.trashNote(discarded.id);
+    await app.inject({ method: "POST", url: "/api/notes/delete", payload: { ids: [original.id] } });
+    expect((await app.inject(`/api/media/${image.id}`)).rawPayload).toEqual(Buffer.from([1, 2]));
+    expect((await app.inject(`/api/media/${other.id}`)).statusCode).toBe(404);
+    expect(await readdir(current.mediaDir)).toEqual([image.filename]);
+    expect(await db.getMediaForNote(copy.id)).toMatchObject([{ id: image.id }]);
+    await db.deleteNotes([copy.id, discarded.id]);
+    expect(await readdir(current.mediaDir)).toEqual([]);
+  });
+
+  it("can still back up after a media file couldn't be removed", async () => {
+    current = await createFileBackedTestApp();
+    const { app, db, mediaDir } = current;
+    const note = await db.createNote({ body: "photo" });
+    const image = await db.storeMedia({ noteId: note.id, mimeType: "image/png", data: new Uint8Array([1]).buffer });
+    // Fails like a crash or a permission error between the two halves of the deletion.
+    await rm(join(mediaDir, image.filename));
+    await mkdir(join(mediaDir, image.filename));
+    await expect(db.deleteMedia(image.id)).rejects.toThrow();
+    expect(await db.getMediaForNote(note.id)).toEqual([]);
+    expect((await app.inject("/api/backup")).statusCode).toBe(200);
+  });
+
+  it("waits for the disk before acknowledging a write, also after a restore", async () => {
+    current = await createFileBackedTestApp();
+    const { app, sqlDb } = current;
+    const full = [{ synchronous: 2 }];
+    expect(sqlDb.query("PRAGMA synchronous")).toEqual(full);
+    const zip = multipartBody({}, {
+      field: "backup", filename: "a.zip", contentType: "application/zip", content: (await app.inject("/api/backup")).rawPayload,
+    });
+    const restored = await app.inject({
+      method: "POST", url: "/api/restore", headers: { "content-type": zip.contentType }, payload: zip.body,
+    });
+    expect(restored.statusCode).toBe(200);
+    expect(sqlDb.query("PRAGMA synchronous")).toEqual(full);
+  });
+
+  it.each([
+    // [host, extra headers, method, path, allowed]
+    ["localhost:3001", {}, "POST", "/api/notes/deduplicate", true],
+    ["127.0.0.1:3001", {}, "GET", "/api/notes", true],
+    ["[::1]:3001", {}, "GET", "/api/notes", true],
+    ["192.168.1.20:5173", {}, "GET", "/api/notes", true],
+    ["192.168.1.20:5173", {}, "POST", "/api/notes/deduplicate", true],
+    ["pc.tail1234.ts.net", {}, "GET", "/api/notes", true],
+    ["keeper.home.example", { "sec-fetch-site": "same-origin" }, "POST", "/api/notes/deduplicate", true],
+    ["localhost:3001", { "sec-fetch-site": "none" }, "GET", "/api/backup", true],
+    ["localhost:3001", { "sec-fetch-site": "cross-site", origin: "chrome-extension://abc" }, "POST", "/api/notes/deduplicate", true],
+    ["localhost:3001", { "sec-fetch-site": "cross-site", origin: "https://evil.example" }, "GET", "/api/notes", true],
+    ["evil.example:3001", {}, "GET", "/api/notes", false],
+    ["localhost.evil.example", {}, "GET", "/api/notes", false],
+    ["127.0.0.1.evil.example", {}, "GET", "/api/notes", false],
+    ["ts.net.evil.example", {}, "GET", "/api/notes", false],
+    ["localhost:3001", { "sec-fetch-site": "cross-site", origin: "https://evil.example" }, "POST", "/api/notes/deduplicate", false],
+    ["localhost:3001", { "sec-fetch-site": "cross-site", origin: "null" }, "POST", "/api/restore", false],
+    ["localhost:3001", { "sec-fetch-site": "cross-site" }, "GET", "/api/backup", false],
+  ] as const)("requests to %s with %j for %s %s are allowed: %s", async (host, headers, method, url, allowed) => {
+    current = await createFileBackedTestApp();
+    const response = await current.app.inject({ method, url, headers: { host, ...headers } });
+    expect(response.statusCode === 403).toBe(!allowed);
   });
 });

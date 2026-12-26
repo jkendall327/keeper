@@ -1,5 +1,6 @@
 import { toNoteId, type KeeperDB } from "../types.ts";
 import type { KeeperDBContext } from "./context.ts";
+import { rowNullableNumber, rowNumber, rowString, rowToNote } from "./rows.ts";
 
 export const TODO_IDS = `SELECT nt.note_id FROM note_tags nt
   WHERE nt.tag_id IN (SELECT id FROM tags WHERE name = 'TODO' COLLATE NOCASE)`;
@@ -9,7 +10,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LIMIT = 3;
 
 export function createTodoMethods(ctx: KeeperDBContext): Pick<KeeperDB, "getOpenTodos" | "getTodoPreview" | "updateTodo"> {
-  const { db, rowString, rowNumber } = ctx;
+  const { db } = ctx;
   return {
     getOpenTodos() {
       const rows = db.query(
@@ -17,7 +18,7 @@ export function createTodoMethods(ctx: KeeperDBContext): Pick<KeeperDB, "getOpen
          WHERE n.archived_before_completion IS NULL AND n.trashed = 0
          ORDER BY n.archived, n.pinned DESC, n.updated_at DESC, n.rowid DESC`,
       );
-      return Promise.resolve(ctx.withTagsBatch(rows.map(ctx.rowToNote)));
+      return Promise.resolve(ctx.withTagsBatch(rows.map(rowToNote)));
     },
 
     getTodoPreview(now) {
@@ -52,7 +53,7 @@ export function createTodoMethods(ctx: KeeperDBContext): Pick<KeeperDB, "getOpen
         return {
           id,
           label: title !== "" ? title : body === "" ? "Image" : body.split("\n")[0] ?? body,
-          dueAt: row["due_at_utc_ms"] === null ? null : rowNumber(row, "due_at_utc_ms"),
+          dueAt: rowNullableNumber(row, "due_at_utc_ms"),
         };
       });
       return Promise.resolve({ total: rows.length, items });

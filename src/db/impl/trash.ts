@@ -1,44 +1,23 @@
-import type { KeeperDB, NoteId, NoteWithTags } from "../types.ts";
-import type { KeeperDBContext } from "./context.ts";
+import type { KeeperDB, NoteId } from "../types.ts";
+import { ID_LIST, type KeeperDBContext } from "./context.ts";
+import { rowToNote } from "./rows.ts";
 
-export function createTrashMethods(ctx: KeeperDBContext): Pick<
+export function createTrashMethods({ db, withTagsBatch }: KeeperDBContext): Pick<
   KeeperDB,
   "trashNote" | "trashNotes" | "restoreNote" | "restoreNotes" | "getTrashedNotes"
 > {
-  const { db, rowToNote, withTagsBatch } = ctx;
+  function setTrashed(ids: NoteId[], trashed: boolean): Promise<void> {
+    db.run(`UPDATE notes SET trashed = ? WHERE id IN ${ID_LIST}`, [Number(trashed), JSON.stringify(ids)]);
+    return Promise.resolve();
+  }
 
   return {
-    trashNote(id: NoteId): Promise<void> {
-      db.run("UPDATE notes SET trashed = 1 WHERE id = ?", [id]);
-      return Promise.resolve();
-    },
+    trashNote: (id) => setTrashed([id], true),
+    trashNotes: (ids) => setTrashed(ids, true),
+    restoreNote: (id) => setTrashed([id], false),
+    restoreNotes: (ids) => setTrashed(ids, false),
 
-    trashNotes(ids: NoteId[]): Promise<void> {
-      if (ids.length === 0) return Promise.resolve();
-      const placeholders = ids.map(() => "?").join(",");
-      db.run(
-        `UPDATE notes SET trashed = 1 WHERE id IN (${placeholders})`,
-        ids,
-      );
-      return Promise.resolve();
-    },
-
-    restoreNote(id: NoteId): Promise<void> {
-      db.run("UPDATE notes SET trashed = 0 WHERE id = ?", [id]);
-      return Promise.resolve();
-    },
-
-    restoreNotes(ids: NoteId[]): Promise<void> {
-      if (ids.length === 0) return Promise.resolve();
-      const placeholders = ids.map(() => "?").join(",");
-      db.run(
-        `UPDATE notes SET trashed = 0 WHERE id IN (${placeholders})`,
-        ids,
-      );
-      return Promise.resolve();
-    },
-
-    getTrashedNotes(): Promise<NoteWithTags[]> {
+    getTrashedNotes() {
       const rows = db.query(
         "SELECT * FROM notes WHERE trashed = 1 ORDER BY updated_at DESC, rowid DESC",
       );

@@ -1,10 +1,8 @@
-import { isTodoTag, TODO_TAG, type KeeperDB, type NoteId, type NoteWithTags, type Tag } from "../types.ts";
-import type { KeeperDBContext } from "./context.ts";
+import { TODO_TAG, type KeeperDB } from "../types.ts";
+import { ID_LIST, type KeeperDBContext } from "./context.ts";
+import { rowNumber, rowToTag } from "./rows.ts";
 
-export function createTagMethods(
-  ctx: KeeperDBContext,
-  getNote: (id: NoteId) => Promise<NoteWithTags | null>,
-): Pick<
+export function createTagMethods({ db, ensureTag, readNote }: KeeperDBContext): Pick<
   KeeperDB,
   | "addTag"
   | "removeTag"
@@ -16,7 +14,10 @@ export function createTagMethods(
   | "deleteTag"
   | "getAllTags"
 > {
-  const { db, ensureTag, getTagsForNote, rowNumber, rowToTag } = ctx;
+  function findTag(name: string): number | null {
+    const row = db.query("SELECT id FROM tags WHERE name = ?", [name])[0];
+    return row === undefined ? null : rowNumber(row, "id");
+  }
 
   // Renaming or deleting the tag itself can bypass the note_tags deletion trigger.
   function clearTodoState(tagId: number) {
@@ -26,63 +27,46 @@ export function createTagMethods(
   }
 
   return {
-    async addTag(noteId: NoteId, tagName: string): Promise<NoteWithTags> {
-      const existing = await getNote(noteId);
-      if (existing === null) throw new Error(`Note not found: ${String(noteId)}`);
-
-      const tagId = ensureTag(tagName);
-
-      db.run(
-        "INSERT OR IGNORE INTO note_tags (note_id, tag_id) VALUES (?, ?)",
-        [noteId, tagId],
-      );
-
-      return { ...existing, tags: getTagsForNote(noteId) };
+    async addTag(noteId, tagName) {
+      return Promise.resolve(db.transaction(() => {
+        if (readNote(noteId) === null) throw new Error(`Note not found: ${String(noteId)}`);
+        db.run("INSERT OR IGNORE INTO note_tags (note_id, tag_id) VALUES (?, ?)", [noteId, ensureTag(tagName)]);
+        const note = readNote(noteId);
+        if (note === null) throw new Error("Unreachable: note exists");
+        return note;
+      }));
     },
 
-    async removeTag(noteId: NoteId, tagName: string): Promise<NoteWithTags> {
-      const existing = await getNote(noteId);
-      if (existing === null) throw new Error(`Note not found: ${String(noteId)}`);
-
+    async removeTag(noteId, tagName) {
       db.run(
-        `DELETE FROM note_tags WHERE note_id = ? AND tag_id = (
-           SELECT id FROM tags WHERE name = ?
-         )`,
+        "DELETE FROM note_tags WHERE note_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)",
         [noteId, tagName],
       );
-
-      const tags = getTagsForNote(noteId);
-      return tags.some(isTodoTag)
-        ? { ...existing, tags }
-        : { ...existing, tags, todoCompleted: false };
+      const note = readNote(noteId);
+      if (note === null) throw new Error(`Note not found: ${String(noteId)}`);
+      return Promise.resolve(note);
     },
 
-    addTagToNotes(noteIds: NoteId[], tagName: string): Promise<void> {
+    addTagToNotes(noteIds, tagName) {
       if (noteIds.length === 0) return Promise.resolve();
-
       db.transaction(() => {
-        const tagId = ensureTag(tagName);
-        for (const noteId of noteIds) {
-          db.run(
-            "INSERT OR IGNORE INTO note_tags (note_id, tag_id) VALUES (?, ?)",
-            [noteId, tagId],
-          );
-        }
+        db.run(
+          "INSERT OR IGNORE INTO note_tags (note_id, tag_id) SELECT value, ? FROM json_each(?)",
+          [ensureTag(tagName), JSON.stringify(noteIds)],
+        );
       });
       return Promise.resolve();
     },
 
-    removeTagFromNotes(noteIds: NoteId[], tagName: string): Promise<void> {
-      if (noteIds.length === 0) return Promise.resolve();
-      const placeholders = noteIds.map(() => "?").join(",");
+    removeTagFromNotes(noteIds, tagName) {
       db.run(
-        `DELETE FROM note_tags WHERE tag_id = (SELECT id FROM tags WHERE name = ?) AND note_id IN (${placeholders})`,
-        [tagName, ...noteIds],
+        `DELETE FROM note_tags WHERE tag_id = (SELECT id FROM tags WHERE name = ?) AND note_id IN ${ID_LIST}`,
+        [tagName, JSON.stringify(noteIds)],
       );
       return Promise.resolve();
     },
 
-    getPopularTagSuggestions(noteId: NoteId, limit: number): Promise<Tag[]> {
+    getPopularTagSuggestions(noteId, limit) {
       const rows = db.query(
         `SELECT t.id, t.name, t.icon, COUNT(nt.note_id) AS note_count
          FROM tags t
@@ -100,44 +84,23 @@ export function createTagMethods(
       return Promise.resolve(rows.map(rowToTag));
     },
 
-    renameTag(oldName: string, newName: string): Promise<void> {
+    renameTag(oldName, name) {
+      const newName = name.trim();
+      if (newName === "") throw new Error("Tag name is required");
       if (oldName === newName) return Promise.resolve();
 
       db.transaction(() => {
-        if (oldName.toUpperCase() === TODO_TAG && newName.toUpperCase() !== TODO_TAG) {
-          const old = db.query("SELECT id FROM tags WHERE name = ?", [oldName])[0];
-          if (old !== undefined) clearTodoState(rowNumber(old, "id"));
+        const oldId = findTag(oldName);
+        const existingId = findTag(newName);
+        if (oldId !== null && oldName.toUpperCase() === TODO_TAG && newName.toUpperCase() !== TODO_TAG) {
+          clearTodoState(oldId);
         }
-        const existingRows = db.query("SELECT id FROM tags WHERE name = ?", [
-          newName,
-        ]);
-
-        if (existingRows.length > 0) {
-          const oldRows = db.query("SELECT id FROM tags WHERE name = ?", [
-            oldName,
-          ]);
-
-          const oldRow = oldRows[0];
-
-          if (oldRow === undefined) throw new Error(`Tag not found: ${oldName}`);
-
-          const oldTagId = rowNumber(oldRow, "id");
-          const existingRow = existingRows[0];
-
-          if (existingRow === undefined)
-            throw new Error("Unreachable: checked length > 0");
-
-          const newTagId = rowNumber(existingRow, "id");
-
-          db.run("UPDATE OR IGNORE note_tags SET tag_id = ? WHERE tag_id = ?", [
-            newTagId,
-            oldTagId,
-          ]);
-
-          db.run("DELETE FROM note_tags WHERE tag_id = ?", [oldTagId]);
-          db.run("DELETE FROM tags WHERE id = ?", [oldTagId]);
-        } else {
-          db.run("UPDATE tags SET name = ? WHERE name = ?", [newName, oldName]);
+        if (existingId === null) {
+          db.run("UPDATE tags SET name = ? WHERE id = ?", [newName, oldId]);
+        } else if (oldId !== null) {
+          db.run("UPDATE OR IGNORE note_tags SET tag_id = ? WHERE tag_id = ?", [existingId, oldId]);
+          db.run("DELETE FROM note_tags WHERE tag_id = ?", [oldId]);
+          db.run("DELETE FROM tags WHERE id = ?", [oldId]);
         }
         db.run(
           "UPDATE OR IGNORE auto_tag_rule_tags SET tag_name = ? WHERE tag_name = ?",
@@ -148,12 +111,12 @@ export function createTagMethods(
       return Promise.resolve();
     },
 
-    updateTagIcon(tagId: number, icon: string | null): Promise<void> {
+    updateTagIcon(tagId, icon) {
       db.run("UPDATE tags SET icon = ? WHERE id = ?", [icon, tagId]);
       return Promise.resolve();
     },
 
-    deleteTag(tagId: number): Promise<void> {
+    deleteTag(tagId) {
       db.transaction(() => {
         if (db.query("SELECT 1 FROM tags WHERE id = ? AND name = ? COLLATE NOCASE", [tagId, TODO_TAG]).length > 0) {
           clearTodoState(tagId);
@@ -163,7 +126,7 @@ export function createTagMethods(
       return Promise.resolve();
     },
 
-    getAllTags(): Promise<Tag[]> {
+    getAllTags() {
       const rows = db.query("SELECT id, name, icon FROM tags ORDER BY name");
       return Promise.resolve(rows.map(rowToTag));
     },

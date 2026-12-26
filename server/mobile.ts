@@ -5,12 +5,15 @@ import multipart from "@fastify/multipart";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, toNoteId, type KeeperDB, type MobileState } from "../src/db/types.ts";
 import type { MediaHandler, StagedMedia } from "./media-handler.ts";
 
+// Both listeners accept the same notes. Anything the phone can save must stay editable on the desktop.
+export const NOTE_BODY_LIMIT = 4 * 1024 * 1024;
+
 // Tailscale Serve points only here. Never proxy the admin, backups or desktop APIs.
 export async function createMobileServer(keyFile: string, apkFile?: string, allowedPeers: string[] = []) {
   const secret = (await readFile(keyFile, "utf8")).trim();
   if (!/^[A-Za-z0-9_-]{22,128}$/.test(secret)) throw new Error("Invalid mobile key file");
   const expected = Buffer.from(`Bearer ${secret}`);
-  const app = Fastify({ bodyLimit: 4 * 1024 * 1024 });
+  const app = Fastify({ bodyLimit: NOTE_BODY_LIMIT });
   app.addHook("onRequest", async (req, reply) => {
     // Only trust Serve on the loopback listener. It replaces this header with the peer IP.
     const source = req.headers["x-forwarded-for"];
@@ -105,6 +108,12 @@ export function registerMobileRoutes(app: FastifyInstance, db: KeeperDB, media: 
       return reply.code(400).send({ error: "Invalid capture ID" });
     }
     const staged: StagedMedia[] = [];
+    const discard = () => Promise.all(staged.splice(0).map(file => file.discard()));
+    // Clean up before replying, so a rejected upload never leaves files behind.
+    const reject = async (code: number, error: string) => {
+      await discard();
+      return reply.code(code).send({ error });
+    };
     const images: string[] = [];
     let committed = false;
     try {
@@ -114,17 +123,17 @@ export function registerMobileRoutes(app: FastifyInstance, db: KeeperDB, media: 
         for await (const part of req.parts()) {
           if (part.type === "field") {
             if (part.fieldname !== "note" || typeof part.value !== "string" || part.valueTruncated) {
-              return await reply.code(400).send({ error: "Invalid note" });
+              return await reject(400, "Invalid note");
             }
             try { fields = JSON.parse(part.value) as unknown; }
-            catch { return await reply.code(400).send({ error: "Invalid note" }); }
+            catch { return await reject(400, "Invalid note"); }
             continue;
           }
           const data = await part.toBuffer();
           size += data.length;
-          if (size > MAX_IMAGE_BYTES || part.file.truncated) return await reply.code(413).send({ error: "Images too large" });
+          if (size > MAX_IMAGE_BYTES || part.file.truncated) return await reject(413, "Images too large");
           if (part.fieldname !== "image" || !IMAGE_TYPES.includes(part.mimetype) || data.length === 0) {
-            return await reply.code(400).send({ error: "Invalid image" });
+            return await reject(400, "Invalid image");
           }
           images.push(part.mimetype, createHash("sha256").update(data).digest("hex"));
           staged.push(await media.stageImage(part.mimetype, data));
@@ -134,7 +143,7 @@ export function registerMobileRoutes(app: FastifyInstance, db: KeeperDB, media: 
       if (typeof input?.body !== "string" || (input.body.trim() === "" && staged.length === 0) ||
           (input.title !== undefined && typeof input.title !== "string") ||
           (input.tags !== undefined && !validTags(input.tags))) {
-        return await reply.code(400).send({ error: "Invalid capture" });
+        return await reject(400, "Invalid capture");
       }
       const capture = {
         title: input.title ?? "", body: input.body, pinned: input.pinned === true,
@@ -142,12 +151,12 @@ export function registerMobileRoutes(app: FastifyInstance, db: KeeperDB, media: 
       };
       const fingerprint = createHash("sha256").update(JSON.stringify([capture, images])).digest("hex");
       const result = await db.createMobileNote(toNoteId(id), fingerprint, capture, staged.map(file => file.image));
-      if (result === "conflict") return await reply.code(409).send({ error: "Capture ID already in use" });
+      if (result === "conflict") return await reject(409, "Capture ID already in use");
       committed = result === "created";
       if (committed) saved(capture.body);
       return { id };
     } finally {
-      if (!committed) await Promise.all(staged.map(file => file.discard()));
+      if (!committed) await discard();
     }
   });
 }

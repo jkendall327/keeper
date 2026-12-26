@@ -1,35 +1,20 @@
-import { toNoteId } from "../types.ts";
-import type { KeeperDB, Media, NoteId, StoreMediaInput } from "../types.ts";
+import { toNoteId, type KeeperDB } from "../types.ts";
 import type { KeeperDBContext } from "./context.ts";
+import { rowString } from "./rows.ts";
 
-export function createMediaMethods(ctx: KeeperDBContext): Pick<
+export function createMediaMethods({ db }: KeeperDBContext): Pick<
   KeeperDB,
   "storeMedia" | "getMedia" | "deleteMedia" | "getMediaForNote"
 > {
-  const { db, rowString } = ctx;
+  // The files live outside SQLite. The server attaches its media handler here.
+  const unavailable = () => Promise.reject(new Error("No media directory is attached to this database"));
 
   return {
-    async storeMedia(_input: StoreMediaInput): Promise<Media> {
-      return Promise.reject(
-        new Error("storeMedia: must be implemented by worker with OPFS access"),
-      );
-    },
+    storeMedia: unavailable,
+    getMedia: unavailable,
+    deleteMedia: unavailable,
 
-    async getMedia(_id: string): Promise<ArrayBuffer | null> {
-      return Promise.reject(
-        new Error("getMedia: must be implemented by worker with OPFS access"),
-      );
-    },
-
-    async deleteMedia(_id: string): Promise<void> {
-      return Promise.reject(
-        new Error(
-          "deleteMedia: must be implemented by worker with OPFS access",
-        ),
-      );
-    },
-
-    getMediaForNote(noteId: NoteId): Promise<Media[]> {
+    getMediaForNote(noteId) {
       const rows = db.query(
         "SELECT * FROM media WHERE note_id = ? ORDER BY created_at",
         [noteId],

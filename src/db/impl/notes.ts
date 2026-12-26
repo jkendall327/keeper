@@ -1,16 +1,16 @@
 import { TODO_IDS } from "./todos.ts";
 import { containsUrl } from "../url-detect.ts";
-import { RevisionConflict, SIGHT_DURATION_MS, SIGHT_LIMIT, SightConflict, toNoteId } from "../types.ts";
+import { isTodoTag, RevisionConflict, SIGHT_DURATION_MS, SIGHT_LIMIT, SightConflict, toNoteId } from "../types.ts";
 import type {
   CreateNoteInput,
   KeeperDB,
   NewMedia,
   NoteId,
-  NoteResolveResult,
   NoteWithTags,
-  UpdateNoteInput,
 } from "../types.ts";
-import type { KeeperDBContext } from "./context.ts";
+import { readAppSettings } from "./app-settings.ts";
+import { ID_LIST, type KeeperDBContext } from "./context.ts";
+import { rowNullableNumber, rowNumber, rowSqliteBool, rowString, rowToNote } from "./rows.ts";
 
 export function createNoteMethods(ctx: KeeperDBContext): Pick<
   KeeperDB,
@@ -32,17 +32,12 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
   | "togglePinNote"
   | "toggleArchiveNote"
 > {
-  const { db, generateId, now, rowToNote, syncNoteLinks, withTags, withTagsBatch } = ctx;
+  const { db, generateId, now, readNote, syncNoteLinks, withTagsBatch } = ctx;
 
-  function readNote(id: NoteId): NoteWithTags | null {
-    const rows = db.query("SELECT * FROM notes WHERE id = ?", [id]);
-    const row = rows[0];
-    if (row === undefined) return null;
-    return withTags(rowToNote(row));
-  }
-
-  function getNote(id: NoteId): Promise<NoteWithTags | null> {
-    return Promise.resolve(readNote(id));
+  function requireNote(id: NoteId): NoteWithTags {
+    const note = readNote(id);
+    if (note === null) throw new Error(`Note not found: ${String(id)}`);
+    return note;
   }
 
   // Always called inside the same transaction as creation or replacement.
@@ -59,17 +54,17 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       }
       db.run("DELETE FROM in_sight WHERE note_id = ?", [replaceId]);
     }
-    const timed = autoExpire ?? ctx.getAppSettingsSync().sightAutoExpire;
+    const timed = autoExpire ?? readAppSettings(db).sightAutoExpire;
     const expiresAt = restoreExpiry === undefined ? (timed ? time + SIGHT_DURATION_MS : null) : restoreExpiry;
     // A new rowid keeps renewals first regardless of whether they have a deadline.
     db.run("INSERT OR REPLACE INTO in_sight (note_id, expires_at) VALUES (?, ?)",
       [id, expiresAt]);
   }
 
-  function writeText(id: NoteId, title: string, body: string) {
+  function writeText(note: NoteWithTags, title: string, body: string) {
     db.run("UPDATE notes SET title = ?, body = ?, has_links = ?, updated_at = ? WHERE id = ?",
-      [title, body, Number(containsUrl(body)), now(), id]);
-    syncNoteLinks(id, body);
+      [title, body, Number(containsUrl(body)), now(), note.id]);
+    if (body !== note.body) syncNoteLinks(note.id, body);
   }
 
   function insert(id: NoteId, input: CreateNoteInput, images: NewMedia[]): NoteWithTags {
@@ -78,7 +73,6 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       input.body,
       ...images.map(image => `![Image](media://${image.id})`),
     ].filter(part => part !== "").join("\n\n");
-    const hasLinks = containsUrl(body) ? 1 : 0;
     const timestamp = now();
     const initialTagNames = Array.from(
       new Set((input.initialTagNames ?? []).map((name) => name.trim()).filter((name) => name !== "")),
@@ -88,7 +82,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       db.run(
         `INSERT INTO notes (id, title, body, has_links, pinned, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [id, title, body, hasLinks, input.pinned === true ? 1 : 0, timestamp, timestamp],
+        [id, title, body, Number(containsUrl(body)), Number(input.pinned === true), timestamp, timestamp],
       );
       if (input.inSight === true) keepInSight(id, input.replaceSightId);
 
@@ -107,19 +101,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
         );
       }
       syncNoteLinks(id, body);
-      return withTags({
-        id,
-        revision: 1,
-        title,
-        body,
-        has_links: hasLinks === 1,
-        pinned: input.pinned === true,
-        archived: false,
-        todoCompleted: false,
-        trashed: false,
-        created_at: timestamp,
-        updated_at: timestamp,
-      });
+      return requireNote(id);
     });
   }
 
@@ -131,7 +113,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
         [Date.now()],
       );
       return Promise.resolve(rows.map(row => ({
-        ...rowToNote(row), expiresAt: row["expires_at"] === null ? null : ctx.rowNumber(row, "expires_at"),
+        ...rowToNote(row), expiresAt: rowNullableNumber(row, "expires_at"),
       })));
     },
 
@@ -177,7 +159,7 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
         const title = titleChanged ? next.title : current.title;
         const body = bodyChanged ? next.body : current.body;
         if (title !== current.title || body !== current.body) {
-          writeText(base.id, title, body);
+          writeText(current, title, body);
         }
         if (base.archived !== next.archived || base.pinned !== next.pinned || trashChanged) {
           db.run("UPDATE notes SET pinned = ?, archived = ?, trashed = ? WHERE id = ?", [
@@ -195,6 +177,11 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
           if (!base.tags.includes(tag)) db.run("INSERT OR IGNORE INTO note_tags (note_id, tag_id) VALUES (?, ?)",
             [base.id, ctx.ensureTag(tag)]);
         }
+        // The phone has one control for both. Archiving a TODO there completes it.
+        if (!base.archived && next.archived && readNote(base.id)?.tags.some(isTodoTag) === true) {
+          db.run(`UPDATE notes SET archived_before_completion = ?
+            WHERE id = ? AND archived_before_completion IS NULL`, [Number(current.archived), base.id]);
+        }
         db.run("INSERT INTO mobile_captures (id, fingerprint) VALUES (?, ?)", [receiptId, fingerprint]);
         return "applied";
       }));
@@ -209,34 +196,29 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
          FROM notes n WHERE n.trashed = 0 OR ? ORDER BY n.updated_at DESC, n.rowid DESC`, [Number(includeTrash)],
       );
       return Promise.resolve(rows.map(row => ({
-        id: toNoteId(ctx.rowString(row, "id")),
-        title: ctx.rowString(row, "title"),
-        body: ctx.rowString(row, "body"),
-        revision: ctx.rowNumber(row, "revision"),
-        trashed: ctx.rowSqliteBool(row, "trashed"),
-        archived: ctx.rowSqliteBool(row, "archived"),
-        pinned: ctx.rowSqliteBool(row, "pinned"),
-        updated_at: ctx.rowString(row, "updated_at"),
-        tags: JSON.parse(ctx.rowString(row, "tags")) as string[],
+        id: toNoteId(rowString(row, "id")),
+        title: rowString(row, "title"),
+        body: rowString(row, "body"),
+        revision: rowNumber(row, "revision"),
+        trashed: rowSqliteBool(row, "trashed"),
+        archived: rowSqliteBool(row, "archived"),
+        pinned: rowSqliteBool(row, "pinned"),
+        updated_at: rowString(row, "updated_at"),
+        tags: JSON.parse(rowString(row, "tags")) as string[],
       })));
     },
 
-    getNote,
+    getNote(id) {
+      return Promise.resolve(readNote(id));
+    },
 
-    async resolveNotes(ids: NoteId[]): Promise<NoteResolveResult[]> {
-      const uniqueIds = Array.from(new Set(ids));
-      if (uniqueIds.length === 0) return [];
-      const notes = await Promise.all(uniqueIds.map((id) => getNote(id)));
-      const byId = new Map<NoteId, NoteWithTags>();
-      notes.forEach((note) => {
-        if (note !== null) byId.set(note.id, note);
-      });
-      return ids.map((id) => {
+    resolveNotes(ids) {
+      const rows = db.query(`SELECT * FROM notes WHERE id IN ${ID_LIST}`, [JSON.stringify(ids)]);
+      const byId = new Map(withTagsBatch(rows.map(rowToNote)).map(note => [note.id, note]));
+      return Promise.resolve(ids.map(id => {
         const note = byId.get(id);
-        return note === undefined
-          ? { id, status: "missing", note: null }
-          : { id, status: "found", note };
-      });
+        return note === undefined ? { id, status: "missing", note: null } : { id, status: "found", note };
+      }));
     },
 
     getAllNotes(): Promise<NoteWithTags[]> {
@@ -246,42 +228,36 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
       return Promise.resolve(withTagsBatch(rows.map(rowToNote)));
     },
 
-    async updateNote(input: UpdateNoteInput): Promise<NoteWithTags> {
+    async updateNote(input) {
       return Promise.resolve(db.transaction(() => {
         const existing = readNote(input.id);
         if (input.revision !== undefined && input.revision !== existing?.revision) {
           throw new RevisionConflict(existing);
         }
         if (existing === null) throw new Error(`Note not found: ${String(input.id)}`);
-        writeText(input.id, input.title ?? existing.title, input.body ?? existing.body);
-        const updated = readNote(input.id);
-        if (updated === null) throw new Error("Note disappeared during update");
-        return updated;
+        writeText(existing, input.title ?? existing.title, input.body ?? existing.body);
+        return requireNote(input.id);
       }));
     },
 
-    deleteNote(id: NoteId): Promise<void> {
+    deleteNote(id) {
       db.run("DELETE FROM notes WHERE id = ?", [id]);
       return Promise.resolve();
     },
 
-    deleteNotes(ids: NoteId[]): Promise<void> {
-      if (ids.length === 0) return Promise.resolve();
-      const placeholders = ids.map(() => "?").join(",");
-      db.run(`DELETE FROM notes WHERE id IN (${placeholders})`, ids);
+    deleteNotes(ids) {
+      db.run(`DELETE FROM notes WHERE id IN ${ID_LIST}`, [JSON.stringify(ids)]);
       return Promise.resolve();
     },
 
-    archiveNotes(ids: NoteId[], archived = true) {
-      if (ids.length === 0) return Promise.resolve([]);
-      const placeholders = ids.map(() => "?").join(",");
+    archiveNotes(ids, archived = true) {
       // Only reverse actual changes. A later explicit completion takes precedence over Undo.
       const rows = db.query(
-        `UPDATE notes SET archived = ? WHERE id IN (${placeholders})
+        `UPDATE notes SET archived = ? WHERE id IN ${ID_LIST}
          AND archived <> ? AND archived_before_completion IS NULL RETURNING id`,
-        [Number(archived), ...ids, Number(archived)],
+        [Number(archived), JSON.stringify(ids), Number(archived)],
       );
-      return Promise.resolve(rows.map(row => toNoteId(ctx.rowString(row, "id"))));
+      return Promise.resolve(rows.map(row => toNoteId(rowString(row, "id"))));
     },
 
     archiveTaggedNotes() {
@@ -296,33 +272,29 @@ export function createNoteMethods(ctx: KeeperDBContext): Pick<
            )
          RETURNING id`,
       );
-      const archivedIds = archivedRows.map(row => toNoteId(ctx.rowString(row, "id")));
+      const archivedIds = archivedRows.map(row => toNoteId(rowString(row, "id")));
       return Promise.resolve({ archivedNoteCount: archivedIds.length, archivedIds });
     },
 
-    async togglePinNote(id: NoteId): Promise<NoteWithTags> {
-      const existing = readNote(id);
-      if (existing === null) throw new Error(`Note not found: ${String(id)}`);
-
-      const newPinned = existing.pinned ? 0 : 1;
-      db.run("UPDATE notes SET pinned = ? WHERE id = ?", [newPinned, id]);
-
-      return Promise.resolve({ ...existing, pinned: !existing.pinned });
+    async togglePinNote(id) {
+      return Promise.resolve(db.transaction(() => {
+        const note = requireNote(id);
+        db.run("UPDATE notes SET pinned = ? WHERE id = ?", [Number(!note.pinned), id]);
+        return { ...note, pinned: !note.pinned };
+      }));
     },
 
-    async toggleArchiveNote(id: NoteId) {
-      const existing = readNote(id);
-      if (existing === null) throw new Error(`Note not found: ${String(id)}`);
-
-      const newArchived = existing.archived ? 0 : 1;
-      db.run("UPDATE notes SET archived = ? WHERE id = ?", [newArchived, id]);
-
-      return Promise.resolve({
-        ...existing,
-        archived: !existing.archived,
-        todoCompleted: false,
-        reopenedTodo: existing.todoCompleted === true,
-      });
+    async toggleArchiveNote(id) {
+      return Promise.resolve(db.transaction(() => {
+        const note = requireNote(id);
+        db.run("UPDATE notes SET archived = ? WHERE id = ?", [Number(!note.archived), id]);
+        return {
+          ...note,
+          archived: !note.archived,
+          todoCompleted: false,
+          reopenedTodo: note.todoCompleted === true,
+        };
+      }));
     },
   };
 }

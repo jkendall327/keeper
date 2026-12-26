@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { KeeperDB } from "../src/db/types.ts";
 import type { BroadcastFn } from "./events.ts";
 
+// Timers don't advance while the computer sleeps, and the clock can change.
 const MAX_RECHECK_DELAY_MS = 60_000;
 
 export function createReminderScheduler(params: {
@@ -13,69 +14,41 @@ export function createReminderScheduler(params: {
   const { db, log, broadcast } = params;
   const now = params.now ?? Date.now;
   let stopped = true;
-  let running = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  async function processDue(): Promise<void> {
-    if (running || stopped) return;
-    running = true;
+  function schedule(delay: number): void {
+    clearTimeout(timer);
+    if (!stopped) timer = setTimeout(() => { void check(timer); }, delay);
+  }
+
+  async function check(current: typeof timer): Promise<void> {
+    let delay = MAX_RECHECK_DELAY_MS;
     try {
       const surfacedCount = await db.surfaceDueReminders(now());
       if (surfacedCount > 0) broadcast("reminders-due");
-    } catch (error) {
-      log.warn({ error }, "Failed to surface due reminders");
-    } finally {
-      running = false;
-    }
-  }
-
-  async function scheduleNext(): Promise<void> {
-    if (stopped || timer !== null) return;
-    let delay = MAX_RECHECK_DELAY_MS;
-    try {
       const nextDueAt = await db.getNextReminderDueAt();
-      if (nextDueAt !== null) {
-        delay = Math.min(MAX_RECHECK_DELAY_MS, Math.max(0, nextDueAt - now()));
-      }
+      if (nextDueAt !== null) delay = Math.min(delay, Math.max(0, nextDueAt - now()));
     } catch (error) {
-      log.warn({ error }, "Failed to schedule next reminder check");
+      log.warn({ error }, "Failed to check due reminders");
     }
-
-    timer = setTimeout(() => {
-      timer = null;
-      void processDue().finally(() => { void scheduleNext(); });
-    }, delay);
-  }
-
-  function reschedule(delay = 0): void {
-    if (stopped) return;
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    timer = setTimeout(() => {
-      timer = null;
-      void processDue().finally(() => { void scheduleNext(); });
-    }, delay);
+    // A change during this check has already scheduled the next one.
+    if (timer === current) schedule(delay);
   }
 
   return {
     start(): void {
       if (!stopped) return;
       stopped = false;
-      reschedule();
+      schedule(0);
     },
 
     scheduleChanged(): void {
-      reschedule();
+      schedule(0);
     },
 
     stop(): void {
       stopped = true;
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
+      clearTimeout(timer);
     },
   };
 }

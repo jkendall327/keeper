@@ -5,9 +5,8 @@ export type SqlRow = Record<string, SqlValue>;
 
 /**
  * Minimal database adapter matching the three db.exec() call patterns
- * used throughout the codebase. Implementations:
- * - server/sqlite-adapter.ts: wraps better-sqlite3 for production (Node)
- * - src/db/__tests__/test-db.ts: wraps better-sqlite3 in-memory for testing
+ * used throughout the codebase. Implemented by
+ * server/sqlite-adapter.ts, which tests also use in memory.
  */
 export interface SqliteDb {
   /** Execute SQL with no result (INSERT, UPDATE, DELETE, DDL) */
